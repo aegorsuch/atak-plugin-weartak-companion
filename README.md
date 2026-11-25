@@ -1,5 +1,15 @@
 # WearTAK ATAK Companion Plugin
 
+## Voice setup over Wi-Fi
+
+On the watch, open **Voice setup → Pair over Wi-Fi**. In ATAK Companion,
+select **Voice setup → Send over Wi-Fi**, choose a VX ZIP, select the watch ID,
+and enter its eight-digit code. Confirm the channel list on the watch before
+saving. Pairing uses Android DNS-SD on the local IPv4 Wi-Fi network and protects
+the transfer and its receipt with authenticated TLS. A Bluetooth connection is
+optional for this voice setup path.
+
+
 ## Purpose and Capabilities
 
 WearTAK is an ATAK companion plugin that connects ATAK with supported
@@ -21,6 +31,29 @@ stale handling, revision-gated deletion and capacity limits are unchanged.
 Invalid-source-lifetime user warnings are limited to once per UID per minute
 using a bounded 512-entry diagnostic cache. Recovery, removal or relay stop
 clears the corresponding warning state.
+
+## Connect and configure a watch
+
+Open the Companion and tap **Connect watch**. Choose the purpose first.
+
+| Purpose | Use it for |
+| --- | --- |
+| **Bond single watch** | Relay TAK traffic between ATAK and one watch. |
+| **Configure single watch** | Set up one Wear OS watch for direct use, including importing a TAK server from ATAK. |
+| **Multiwatch Gateway** | Admit multiple supported Wear OS watches over BLE. |
+
+The connection screen offers BLE, Samsung Wearable, or Garmin Connect where
+supported. BLE scan results stay reachable in the scrollable connection screen.
+When connected, the Companion shows the watch callsign and model when reported,
+along with the transport. **Watch Details** shows software, installed plugins and
+capabilities reported by compatible watches. A watch that doesn't report
+capabilities can still use its supported Companion features.
+
+Open **Configure Watch → Saved servers and settings → Refresh from Watch** to
+read the current watch settings. **Import from ATAK** and **Manual setup** are
+separate actions. **Voice channels** is available when the current watch reports
+a ready receiver. See [server import](docs/atak-server-import.md) and
+[voice onboarding](docs/companion-capabilities-voice.md). The **Voice setup** action also plays a single channel, an HTTPS ZIP link, or a TAKS card as a setup sound. On the watch, open **Voice setup → Listen for setup sound** before playing it.
 
 ## Status
 

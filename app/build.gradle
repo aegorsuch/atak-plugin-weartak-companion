@@ -8,8 +8,8 @@
 
 buildscript {
 
-    ext.PLUGIN_VERSION = "5.6.0"
-    ext.ATAK_VERSION = "5.6.0"
+    ext.PLUGIN_VERSION = "5.8.3-voice-0.6.23"
+    ext.ATAK_VERSION = "5.8.0"
 
     def takdevVersion = '3.+'
 
@@ -107,6 +107,7 @@ def supportedFlavors =
 
 android {
     compileSdk 36
+    buildToolsVersion "36.0.0"
     namespace 'com.weartak.atak.weartak_companion.plugin'
 
     buildFeatures {
@@ -115,8 +116,8 @@ android {
 
     compileOptions {
         coreLibraryDesugaringEnabled true
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 
     kotlinOptions {
@@ -326,6 +327,7 @@ def getCommandFlavor() {
 
 
 dependencies {
+    implementation "org.bouncycastle:bcprov-jdk18on:1.83"
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation fileTree(dir: 'libs', include: '*.jar')
     implementation 'com.ditto:ditto-kotlin:5.2.0'
