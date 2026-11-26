@@ -780,6 +780,20 @@ class RollingReleaseTests(unittest.TestCase):
         self.assertEqual(github.assets[0]["label"], name)
         self.assertIn("Install the APK above.", github.body)
 
+    def test_publishes_590_plugin_with_560_atak_target(self) -> None:
+        directory = self.directory / "release-590"
+        directory.mkdir()
+        make_apk(directory, "ATAK-Plugin-atak-plugin-weartak-companion-5.9.0-abc-5.6.0-civ-release.apk")
+        env = make_env(directory)
+        env["CI_PIPELINE_IID"] = "27"
+        github = FakeGitHub()
+        with patch.object(publisher, "verify_signer"), patch.object(
+            publisher, "read_apk_metadata", return_value=("5.9.0 (abc) - [5.6.0]", "123")
+        ):
+            name = publisher.publish(env, make_gitlab(env), github)
+        self.assertEqual(name, "WearTAK-Companion-5.9.0-p27.apk")
+        self.assertIn("APK version: **5.9.0 (abc) - [5.6.0]** (versionCode **123**)", github.body)
+
     def test_missing_iid_or_mismatched_manifest_version_fails_before_upload(self) -> None:
         github = FakeGitHub()
         self.env.pop("CI_PIPELINE_IID")
