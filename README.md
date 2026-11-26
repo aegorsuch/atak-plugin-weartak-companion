@@ -70,7 +70,7 @@ Developer Notes.
 
 ## Compilation
 
-Plugin version 5.6.0 targets ATAK 5.6.0 (plugin-api com.atakmap.app@5.6.0.CIV for
+Plugin version 5.9.0 targets ATAK 5.6.0 (plugin-api com.atakmap.app@5.6.0.CIV for
 the CIV variant). Use JDK 17 to run Gradle 8.14.3 with Android Gradle Plugin
 8.13.2, Android SDK platform 36, compile/target SDK 36, and minimum SDK 24.
 Java source and bytecode compatibility remain Java 8.
