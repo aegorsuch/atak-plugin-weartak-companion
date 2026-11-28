@@ -46,16 +46,26 @@ final class WatchDittoPdlProtocol {
     String acknowledge(JSONObject payload, long elapsedMillis) {
         if (pendingId == null || payload == null
                 || !pendingId.equals(payload.optString("requestId"))
-                || !(payload.opt("ok") instanceof Boolean)
-                || !(payload.opt("saved") instanceof Boolean)) return null;
+                || !(payload.opt("ok") instanceof Boolean)) return null;
         if (elapsedMillis - startedAt >= TIMEOUT_MILLIS) return timeout(elapsedMillis);
         boolean ok = payload.optBoolean("ok");
-        boolean saved = payload.optBoolean("saved");
         String result = payload.optString("result");
+        if (!ok && "unknown".equals(result) && "apply_unknown".equals(payload.optString("error"))
+                && !payload.has("saved")) {
+            pendingId = null;
+            return "Watch PDL outcome is unknown. Check the watch before retrying.";
+        }
+        if (!(payload.opt("saved") instanceof Boolean)) return null;
+        boolean saved = payload.optBoolean("saved");
         if (ok && saved && "applied".equals(result)
                 && "custom".equals(payload.optString("source"))) {
             pendingId = null;
             return "Watch PDL applied.";
+        }
+        if (ok && saved && "saved_pending".equals(result)
+                && "custom".equals(payload.optString("source"))) {
+            pendingId = null;
+            return "Watch PDL saved; activates when Ditto runs.";
         }
         if (!ok && "rejected".equals(result) && !saved) {
             pendingId = null;
@@ -84,6 +94,8 @@ final class WatchDittoPdlProtocol {
             case "locked": return "Watch network settings are locked.";
             case "unauthorized": return "Watch settings are managed by another phone.";
             case "gateway_mode": return "PDL cannot be changed in gateway mode.";
+            case "busy": return "Ditto is busy. Check the watch and try again.";
+            case "unavailable": return "Watch Ditto PDL control is unavailable.";
             default: return "Watch rejected the PDL request.";
         }
     }

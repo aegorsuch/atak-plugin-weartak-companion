@@ -563,7 +563,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Set a private PDL on this watch. Existing PDL stays unchanged until applied." />
+                    android:text="Send a private PDL to this watch's Ditto plugin." />
 
                 <EditText
                     android:id="@+id/watchDittoPdl"

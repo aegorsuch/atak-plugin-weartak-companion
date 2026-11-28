@@ -849,14 +849,16 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
                             || "settings_request".equals(diagnosticType)
                             || "settings_changed".equals(diagnosticType)) {
                         if ("watch_info".equals(diagnosticType)) {
+                            boolean previouslySupported = watchDittoPdlSupported;
                             watchDittoPdlSupported = WatchDittoPdlProtocol.supported(pointEnvelope);
                             if (watchDittoPdlStatus != null && !watchDittoPdl.pending()) {
                                 String status = watchDittoPdlStatus.getText().toString();
                                 if (status.startsWith("Checking watch support")
                                         || status.startsWith("Could not check watch PDL support")
-                                        || status.startsWith("Watch does not support PDL provisioning")) {
+                                        || status.startsWith("Watch PDL control unavailable")
+                                        || previouslySupported != watchDittoPdlSupported) {
                                     watchDittoPdlStatus.setText(watchDittoPdlSupported ? ""
-                                            : "Watch does not support PDL provisioning. Update WearTAK.");
+                                            : "Watch PDL control unavailable. Check Ditto plugin and update WearTAK.");
                                 }
                             }
                             updateWatchDittoPdlUi();
