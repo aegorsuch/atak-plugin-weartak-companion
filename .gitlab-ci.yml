@@ -16,10 +16,12 @@ field_report_regressions:
       curl --fail --silent --show-error --retry 3 "$base/junit/junit/4.13.2/junit-4.13.2.jar" -o .regression-libs/junit.jar
       curl --fail --silent --show-error --retry 3 "$base/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar" -o .regression-libs/hamcrest.jar
       curl --fail --silent --show-error --retry 3 "$base/org/json/json/20231013/json-20231013.jar" -o .regression-libs/json.jar
+      curl --fail --silent --show-error --retry 3 "$base/com/google/zxing/core/3.5.4/core-3.5.4.jar" -o .regression-libs/zxing.jar
       printf '%s  %s\n' \
         8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3 .regression-libs/junit.jar \
         66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9 .regression-libs/hamcrest.jar \
         0f18192df289114e17aa1a0d0a7f8372cc9f5c7e4f7e39adcf8906fe714fa7d3 .regression-libs/json.jar \
+        71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13 .regression-libs/zxing.jar \
         | sha256sum --check
       main=app/src/main/java/com/weartak/atak/weartak_companion/plugin
       tests=app/src/test/java/com/weartak/atak/weartak_companion/plugin
@@ -32,7 +34,7 @@ field_report_regressions:
         "$main/PhoneFixValidator.java" "$main/PhonePosition.java" \
         "$main/PhonePositionActions.java" "$main/WatchMessageIds.java" \
         "$main/CompanionDiagnosticLogger.java" \
-        "$main/DittoCommunityLicense.java" "$main/WatchDittoPdlProtocol.java" \
+        "$main/DittoCommunityLicense.java" "$main/WatchDittoPdlProtocol.java" "$main/PdlQrDecoder.java" \
         "$main/GarminMarkerDelete.java" \
         "$main/LegacyPliCot.java" "$main/WatchSelfStatus.java" \
         "$main/SelfStatusRemarks.java" "$main/SelfPliAugmenter.java" \
@@ -48,7 +50,7 @@ field_report_regressions:
         "$tests/AtakUnitPreferencesTest.java" "$tests/SettingsPayloadBuilderTest.java" \
         "$tests/PhonePositionActionsTest.java" "$tests/WatchMessageIdsTest.java" \
         "$tests/CompanionDiagnosticLoggerTest.java" \
-        "$tests/DittoCommunityLicenseTest.java" "$tests/WatchDittoPdlProtocolTest.java" "$tests/CompanionPaneLayoutTest.java" \
+        "$tests/DittoCommunityLicenseTest.java" "$tests/WatchDittoPdlProtocolTest.java" "$tests/PdlQrDecoderTest.java" "$tests/CompanionPaneLayoutTest.java" \
         "$tests/GarminMarkerDeleteTest.java" \
         "$tests/LegacyPliCotTest.java" "$tests/WatchSelfStatusTest.java" "$tests/SelfPliAugmenterTest.java" \
         "$tests/PhoneMarkerRelayTest.java" "$tests/PhoneUserLifetimeWarningsTest.java" \
@@ -70,6 +72,7 @@ field_report_regressions:
         com.weartak.atak.weartak_companion.plugin.CompanionDiagnosticLoggerTest \
         com.weartak.atak.weartak_companion.plugin.DittoCommunityLicenseTest \
         com.weartak.atak.weartak_companion.plugin.WatchDittoPdlProtocolTest \
+        com.weartak.atak.weartak_companion.plugin.PdlQrDecoderTest \
         com.weartak.atak.weartak_companion.plugin.GarminMarkerDeleteTest \
         com.weartak.atak.weartak_companion.plugin.LegacyPliCotTest \
         com.weartak.atak.weartak_companion.plugin.WatchSelfStatusTest \

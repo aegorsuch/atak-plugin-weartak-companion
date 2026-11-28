@@ -77,6 +77,7 @@ public class CompanionPaneLayoutTest {
         assertEquals("textPassword", input.getAttribute("android:inputType"));
         assertEquals("false", input.getAttribute("android:saveEnabled"));
         assertEquals("no", input.getAttribute("android:importantForAutofill"));
+        assertSame(group, byId(document, "watchDittoPdlScan").getParentNode());
         assertSame(group, byId(document, "watchDittoPdlSend").getParentNode());
         assertSame(group, byId(document, "watchDittoPdlStatus").getParentNode());
     }

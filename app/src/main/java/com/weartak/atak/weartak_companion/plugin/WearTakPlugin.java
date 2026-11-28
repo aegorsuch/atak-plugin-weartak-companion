@@ -153,11 +153,14 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     private final AtomicLong dittoUiGeneration = new AtomicLong();
     private final LinkedHashMap<String, String> dittoDocumentFingerprints = new LinkedHashMap<>();
     private static final int DITTO_PERMISSION_REQUEST_CODE = 5310;
+    private static final int PDL_CAMERA_PERMISSION_REQUEST_CODE = 5311;
     private View serverSettingsGroup;
     private View watchDittoPdlGroup;
     private EditText watchDittoPdlET;
+    private Button watchDittoPdlScan;
     private Button watchDittoPdlSend;
     private TextView watchDittoPdlStatus;
+    private PdlQrScanner pdlScanner;
     private boolean watchDittoPdlSupported;
     private final WatchDittoPdlProtocol watchDittoPdl = new WatchDittoPdlProtocol();
     private final Runnable watchDittoPdlTimeout = this::onWatchDittoPdlTimeout;
@@ -2859,8 +2862,10 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
             serverSettingsGroup = paneView.findViewById(R.id.serverSettingsGroup);
             watchDittoPdlGroup = paneView.findViewById(R.id.watchDittoPdlGroup);
             watchDittoPdlET = paneView.findViewById(R.id.watchDittoPdl);
+            watchDittoPdlScan = paneView.findViewById(R.id.watchDittoPdlScan);
             watchDittoPdlSend = paneView.findViewById(R.id.watchDittoPdlSend);
             watchDittoPdlStatus = paneView.findViewById(R.id.watchDittoPdlStatus);
+            watchDittoPdlScan.setOnClickListener(v -> scanWatchDittoPdl());
             watchDittoPdlSend.setOnClickListener(v -> sendWatchDittoPdl());
             standaloneSetupButton = paneView.findViewById(R.id.standaloneSetupButton);
             standaloneSetupButton.setOnClickListener(v -> {
@@ -3590,6 +3595,7 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     }
 
     private void showDeviceScreen() {
+        closePdlScanner();
         if (settingsScreenRoot != null) settingsScreenRoot.setVisibility(View.GONE);
         if (deviceScreenRoot != null) deviceScreenRoot.setVisibility(View.VISIBLE);
     }
@@ -3601,12 +3607,62 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
         watchDittoPdlGroup.setVisibility(visible ? View.VISIBLE : View.GONE);
         boolean ready = visible && watchDittoPdlSupported && !watchDittoPdl.pending()
                 && !managementRelease.isPending() && bleClient != null && bleClient.isConnected();
+        if (!ready) closePdlScanner();
         watchDittoPdlET.setEnabled(ready);
+        watchDittoPdlScan.setEnabled(ready);
         watchDittoPdlSend.setEnabled(ready);
         if (!watchDittoPdlSupported && !watchDittoPdl.pending()
                 && watchDittoPdlStatus.getText().length() == 0) {
             watchDittoPdlStatus.setText("Checking watch support. Update WearTAK if unavailable.");
         }
+    }
+
+    private void scanWatchDittoPdl() {
+        if (!setupPurpose || gatewayPurpose || !watchDittoPdlSupported || watchDittoPdl.pending()
+                || managementRelease.isPending() || bleClient == null || !bleClient.isConnected()) return;
+        Context context = MapView.getMapView().getContext();
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
+                != PackageManager.PERMISSION_GRANTED) {
+            Activity activity = findHostActivity(context);
+            if (activity != null) {
+                activity.requestPermissions(new String[]{Manifest.permission.CAMERA},
+                        PDL_CAMERA_PERMISSION_REQUEST_CODE);
+                watchDittoPdlStatus.setText("Grant camera permission, then tap Scan PDL QR code again.");
+            } else {
+                watchDittoPdlStatus.setText("Grant ATAK camera permission in Android Settings.");
+            }
+            return;
+        }
+        WearTakBleClient owner = bleClient;
+        long session = owner.getReadySession();
+        if (session < 0) return;
+        PdlQrScanner scanner = new PdlQrScanner(context, new PdlQrScanner.Listener() {
+            @Override public void onCode(String value) {
+                if (owner != bleClient || session != owner.getReadySession() || !setupPurpose
+                        || gatewayPurpose || !watchDittoPdlSupported || watchDittoPdl.pending()
+                        || managementRelease.isPending()
+                        || settingsScreenRoot.getVisibility() != View.VISIBLE) return;
+                try {
+                    String identity = PdlQrDecoder.validatedPdl(value, System.currentTimeMillis());
+                    watchDittoPdlET.setText(identity);
+                    watchDittoPdlStatus.setText("PDL scanned. Tap Set watch PDL to send.");
+                } catch (IllegalArgumentException e) {
+                    watchDittoPdlStatus.setText("QR code does not contain a valid, unexpired PDL.");
+                }
+            }
+            @Override public void onError(String message) {
+                watchDittoPdlStatus.setText(message);
+            }
+        });
+        pdlScanner = scanner;
+        scanner.setOnDismissListener(dialog -> {
+            if (pdlScanner == scanner) pdlScanner = null;
+        });
+        scanner.show();
+    }
+
+    private void closePdlScanner() {
+        if (pdlScanner != null) pdlScanner.dismiss();
     }
 
     private void sendWatchDittoPdl() {
@@ -3906,6 +3962,7 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     }
 
     private void clearSessionSettings() {
+        closePdlScanner();
         mainHandler.removeCallbacks(watchDittoPdlTimeout);
         boolean pdlWasPending = watchDittoPdl.pending();
         watchDittoPdl.clear();
