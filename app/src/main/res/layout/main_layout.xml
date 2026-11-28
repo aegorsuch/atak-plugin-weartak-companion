@@ -546,6 +546,47 @@
                     android:alpha="0.85" />
             </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/watchDittoPdlGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:paddingTop="12dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Watch Ditto PDL"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Set a private PDL on this watch. Existing PDL stays unchanged until applied." />
+
+                <EditText
+                    android:id="@+id/watchDittoPdl"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="Paste encoded PDL"
+                    android:inputType="textPassword"
+                    android:singleLine="true"
+                    android:saveEnabled="false"
+                    android:importantForAutofill="no" />
+
+                <Button
+                    android:id="@+id/watchDittoPdlSend"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Set watch PDL" />
+
+                <TextView
+                    android:id="@+id/watchDittoPdlStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
             <Button
                 android:id="@+id/standaloneSetupButton"
                 android:layout_width="match_parent"

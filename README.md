@@ -110,6 +110,15 @@ distribute the APK only to authorized users. Community sync uses the PDL's app
 ID, shared key and offline license token; it does not authenticate to ESH.
 Starting sync does not establish that a peer is connected.
 
+For a supported WearOS watch, select **Configure Single Watch**, connect over
+BLE or Samsung Wearable, open watch settings, and paste a private encoded Ditto
+PDL under **Watch Ditto PDL**. **Set watch PDL** changes the watch's identity;
+it does not configure the phone's Ditto connection or enable Ditto on the watch.
+Wait for confirmation before disconnecting. If confirmation times out or the
+watch disconnects, the outcome is unknown; check the watch before retrying.
+Older watches require a WearTAK update. The PDL contains shared credentials:
+protect it and do not send it through ordinary chat.
+
 Community status shows visible-peer count and Ditto-only forwarding counters,
 separating initial cache from later forwards. Peer counts do not identify a
 specific watch; counters alone do not prove live transfer. Signed ATAK-host

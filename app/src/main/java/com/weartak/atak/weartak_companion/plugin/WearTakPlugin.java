@@ -154,6 +154,13 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     private final LinkedHashMap<String, String> dittoDocumentFingerprints = new LinkedHashMap<>();
     private static final int DITTO_PERMISSION_REQUEST_CODE = 5310;
     private View serverSettingsGroup;
+    private View watchDittoPdlGroup;
+    private EditText watchDittoPdlET;
+    private Button watchDittoPdlSend;
+    private TextView watchDittoPdlStatus;
+    private boolean watchDittoPdlSupported;
+    private final WatchDittoPdlProtocol watchDittoPdl = new WatchDittoPdlProtocol();
+    private final Runnable watchDittoPdlTimeout = this::onWatchDittoPdlTimeout;
     private Button standaloneSetupButton;
     private final SettingsSessionGuard settingsSession = new SettingsSessionGuard();
     private final PhoneManagementRelease managementRelease = new PhoneManagementRelease();
@@ -841,8 +848,31 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
                     if ("watch_info".equals(diagnosticType)
                             || "settings_request".equals(diagnosticType)
                             || "settings_changed".equals(diagnosticType)) {
+                        if ("watch_info".equals(diagnosticType)) {
+                            watchDittoPdlSupported = WatchDittoPdlProtocol.supported(pointEnvelope);
+                            if (watchDittoPdlStatus != null && !watchDittoPdl.pending()) {
+                                String status = watchDittoPdlStatus.getText().toString();
+                                if (status.startsWith("Checking watch support")
+                                        || status.startsWith("Could not check watch PDL support")
+                                        || status.startsWith("Watch does not support PDL provisioning")) {
+                                    watchDittoPdlStatus.setText(watchDittoPdlSupported ? ""
+                                            : "Watch does not support PDL provisioning. Update WearTAK.");
+                                }
+                            }
+                            updateWatchDittoPdlUi();
+                        }
                         refreshIdentityStatus();
                         refreshDeviceListUi();
+                    }
+                    if (WatchDittoPdlProtocol.ACK.equals(diagnosticType)) {
+                        String status = watchDittoPdl.acknowledge(
+                                pointEnvelope.optJSONObject("payload"), SystemClock.elapsedRealtime());
+                        if (status != null) {
+                            mainHandler.removeCallbacks(watchDittoPdlTimeout);
+                            if (watchDittoPdlStatus != null) watchDittoPdlStatus.setText(status);
+                            updateWatchDittoPdlUi();
+                        }
+                        return;
                     }
                     if (WatchSelfStatus.MESSAGE.equals(diagnosticType)) {
                         if (selfPli != null) selfPli.accept("wearos:" + incomingSession,
@@ -2825,6 +2855,11 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
             // settings screen
             settingsBackButton = paneView.findViewById(R.id.settingsBackButton);
             serverSettingsGroup = paneView.findViewById(R.id.serverSettingsGroup);
+            watchDittoPdlGroup = paneView.findViewById(R.id.watchDittoPdlGroup);
+            watchDittoPdlET = paneView.findViewById(R.id.watchDittoPdl);
+            watchDittoPdlSend = paneView.findViewById(R.id.watchDittoPdlSend);
+            watchDittoPdlStatus = paneView.findViewById(R.id.watchDittoPdlStatus);
+            watchDittoPdlSend.setOnClickListener(v -> sendWatchDittoPdl());
             standaloneSetupButton = paneView.findViewById(R.id.standaloneSetupButton);
             standaloneSetupButton.setOnClickListener(v -> {
                 boolean expanded = serverSettingsGroup.getVisibility() != View.VISIBLE;
@@ -3518,6 +3553,13 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
         if (serverSettingsGroup != null) {
             serverSettingsGroup.setVisibility(setupPurpose && !garminMode ? View.VISIBLE : View.GONE);
         }
+        updateWatchDittoPdlUi();
+        if (setupPurpose && !garminMode && bleClient != null && !watchDittoPdlSupported) {
+            if (!bleClient.writeJsonLineToWatch("{\"msg_type\":\"request_watch_info\"}",
+                    bleClient.getReadySession()) && watchDittoPdlStatus != null) {
+                watchDittoPdlStatus.setText("Could not check watch PDL support.");
+            }
+        }
         if (standaloneSetupButton != null) {
             standaloneSetupButton.setVisibility(View.GONE);
             standaloneSetupButton.setText("Standalone Setup");
@@ -3548,6 +3590,50 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     private void showDeviceScreen() {
         if (settingsScreenRoot != null) settingsScreenRoot.setVisibility(View.GONE);
         if (deviceScreenRoot != null) deviceScreenRoot.setVisibility(View.VISIBLE);
+    }
+
+    private void updateWatchDittoPdlUi() {
+        if (watchDittoPdlGroup == null) return;
+        boolean visible = setupPurpose && !gatewayPurpose
+                && connectionModes.getMode() != ConnectionModeController.Mode.GARMIN;
+        watchDittoPdlGroup.setVisibility(visible ? View.VISIBLE : View.GONE);
+        boolean ready = visible && watchDittoPdlSupported && !watchDittoPdl.pending()
+                && !managementRelease.isPending() && bleClient != null && bleClient.isConnected();
+        watchDittoPdlET.setEnabled(ready);
+        watchDittoPdlSend.setEnabled(ready);
+        if (!watchDittoPdlSupported && !watchDittoPdl.pending()
+                && watchDittoPdlStatus.getText().length() == 0) {
+            watchDittoPdlStatus.setText("Checking watch support. Update WearTAK if unavailable.");
+        }
+    }
+
+    private void sendWatchDittoPdl() {
+        if (!setupPurpose || gatewayPurpose || !watchDittoPdlSupported
+                || managementRelease.isPending() || bleClient == null || !bleClient.isConnected()) return;
+        try {
+            JSONObject request = watchDittoPdl.begin(getText(watchDittoPdlET),
+                    System.currentTimeMillis(), SystemClock.elapsedRealtime());
+            if (!bleClient.writeJsonLineToWatch(request.toString(), bleClient.getReadySession())) {
+                watchDittoPdl.clear();
+                watchDittoPdlStatus.setText("Could not send PDL to watch.");
+            } else {
+                watchDittoPdlET.setText("");
+                watchDittoPdlStatus.setText("Applying PDL on watch...");
+                mainHandler.postDelayed(watchDittoPdlTimeout, WatchDittoPdlProtocol.TIMEOUT_MILLIS);
+            }
+        } catch (IllegalArgumentException | IllegalStateException error) {
+            watchDittoPdlStatus.setText(error.getMessage());
+        } catch (JSONException error) {
+            watchDittoPdlStatus.setText("Could not build watch PDL request.");
+        }
+        updateWatchDittoPdlUi();
+    }
+
+    private void onWatchDittoPdlTimeout() {
+        String status = watchDittoPdl.timeout(SystemClock.elapsedRealtime());
+        if (status == null) return;
+        if (watchDittoPdlStatus != null) watchDittoPdlStatus.setText(status);
+        updateWatchDittoPdlUi();
     }
 
     // ---------- utils ----------
@@ -3818,6 +3904,14 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     }
 
     private void clearSessionSettings() {
+        mainHandler.removeCallbacks(watchDittoPdlTimeout);
+        boolean pdlWasPending = watchDittoPdl.pending();
+        watchDittoPdl.clear();
+        watchDittoPdlSupported = false;
+        setText(watchDittoPdlET, "");
+        if (watchDittoPdlStatus != null) watchDittoPdlStatus.setText(pdlWasPending
+                ? "Watch disconnected before confirming the PDL. Its outcome is unknown." : "");
+        updateWatchDittoPdlUi();
         lastSentPhoneIdentity = null;
         lastSentUnits = null;
         garminUnitLink = null;
