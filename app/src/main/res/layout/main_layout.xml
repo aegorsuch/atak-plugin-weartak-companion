@@ -576,6 +576,12 @@
                     android:importantForAutofill="no" />
 
                 <Button
+                    android:id="@+id/watchDittoPdlScan"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Scan PDL QR code" />
+
+                <Button
                     android:id="@+id/watchDittoPdlSend"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
