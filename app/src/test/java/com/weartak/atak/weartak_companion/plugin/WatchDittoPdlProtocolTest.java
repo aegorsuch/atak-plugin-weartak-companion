@@ -86,6 +86,33 @@ public class WatchDittoPdlProtocolTest {
         assertFalse(protocol.pending());
     }
 
+    @Test public void savedPendingIsNotReportedAsActive() throws Exception {
+        WatchDittoPdlProtocol protocol = new WatchDittoPdlProtocol();
+        String id = protocol.begin(pdl(), 1000, 100).getJSONObject("payload").getString("requestId");
+        assertEquals("Watch PDL saved; activates when Ditto runs.",
+                protocol.acknowledge(new JSONObject().put("requestId", id)
+                        .put("ok", true).put("saved", true)
+                        .put("result", "saved_pending").put("source", "custom"), 200));
+        assertFalse(protocol.pending());
+    }
+
+    @Test public void unknownAndUnavailableAreExplicitWithoutAssumingChanges() throws Exception {
+        WatchDittoPdlProtocol protocol = new WatchDittoPdlProtocol();
+        String id = protocol.begin(pdl(), 1000, 100).getJSONObject("payload").getString("requestId");
+        assertNull(protocol.acknowledge(new JSONObject().put("requestId", id)
+                .put("ok", false).put("result", "unknown").put("error", "apply_unknown")
+                .put("saved", true), 200));
+        assertEquals("Watch PDL outcome is unknown. Check the watch before retrying.",
+                protocol.acknowledge(new JSONObject().put("requestId", id)
+                        .put("ok", false).put("result", "unknown")
+                        .put("error", "apply_unknown"), 200));
+        id = protocol.begin(pdl(), 1000, 300).getJSONObject("payload").getString("requestId");
+        assertEquals("Watch Ditto PDL control is unavailable.",
+                protocol.acknowledge(new JSONObject().put("requestId", id)
+                        .put("ok", false).put("saved", false).put("result", "rejected")
+                        .put("error", "unavailable"), 400));
+    }
+
     @Test public void invalidOrExpiredPdlIsNeverQueuedOrExposed() throws Exception {
         WatchDittoPdlProtocol protocol = new WatchDittoPdlProtocol();
         for (String invalid : new String[]{"", "sensitive!invalid", pdl()}) {
