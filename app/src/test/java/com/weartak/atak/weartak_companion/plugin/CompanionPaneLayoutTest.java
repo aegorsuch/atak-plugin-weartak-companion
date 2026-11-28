@@ -68,6 +68,19 @@ public class CompanionPaneLayoutTest {
         assertEquals("gone", byId(document, "dittoDatabaseId").getAttribute("android:visibility"));
     }
 
+    @Test public void watchPdlInputDoesNotPersistItsSecret() throws Exception {
+        Document document = layout("main_layout.xml");
+        Element group = byId(document, "watchDittoPdlGroup");
+        Element input = byId(document, "watchDittoPdl");
+        assertEquals("gone", group.getAttribute("android:visibility"));
+        assertSame(group, input.getParentNode());
+        assertEquals("textPassword", input.getAttribute("android:inputType"));
+        assertEquals("false", input.getAttribute("android:saveEnabled"));
+        assertEquals("no", input.getAttribute("android:importantForAutofill"));
+        assertSame(group, byId(document, "watchDittoPdlSend").getParentNode());
+        assertSame(group, byId(document, "watchDittoPdlStatus").getParentNode());
+    }
+
     @Test public void smallLogGlyphsRetainAccessibleTouchTargets() throws Exception {
         Document document = layout("main_layout.xml");
         for (String id : new String[]{"diagnosticsToggle", "diagnosticsExportButton"}) {
