@@ -90,6 +90,7 @@ final class SelfPliAugmenter {
         }
         try {
             if (!state.accept(linkId, payload, clock.now())) return false;
+            if (state.hasInvalidLace()) host.log("Watch self_status contains invalid LACE; ignoring LACE");
         } catch (IllegalArgumentException error) {
             host.log("Watch self_status rejected: " + error.getMessage());
             return false;
@@ -103,7 +104,7 @@ final class SelfPliAugmenter {
 
     synchronized void clear(String reason) {
         if (published != null && !published.isEmpty())
-            host.log("Removing watch PPE/physio from phone PLI: " + reason);
+            host.log("Removing watch PPE/LACE/physio from phone PLI: " + reason);
         boundLink = boundSession = boundDeviceUid = null;
         state.clear();
         pairedWatch.accept(null);
