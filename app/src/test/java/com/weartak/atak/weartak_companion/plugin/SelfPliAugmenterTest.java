@@ -1,6 +1,7 @@
 package com.weartak.atak.weartak_companion.plugin;
 
 import org.junit.Test;
+import org.json.JSONObject;
 
 import java.time.Instant;
 
@@ -84,6 +85,28 @@ public class SelfPliAugmenterTest {
         assertEquals("phone remarks", fake.remarks);
         assertTrue(augmenter.accept("wearos:1", snapshot("s1", 3, null, null, 0).put("lace", lace())));
         augmenter.clear("watch disconnected");
+        assertEquals("phone remarks", fake.remarks);
+    }
+
+    @Test public void producerEnvelopeUpdatesAndRemovesLaceWithoutChangingPhoneText() throws Exception {
+        Fake fake = new Fake();
+        fake.remarks = "phone remarks";
+        SelfPliAugmenter augmenter = start(fake);
+        JSONObject envelope = new JSONObject("{\"vers\":1,\"msgType\":\"self_status\","
+                + "\"msgUid\":\"WATCH-UID\",\"src\":\"wearos\",\"payload\":{"
+                + "\"version\":1,\"session\":\"s1\",\"seq\":0,\"deviceUid\":\"WATCH-UID\","
+                + "\"model\":\"WEAROS\",\"ppe\":null,\"physio\":null,\"lace\":{"
+                + "\"liquid\":\"YELLOW\",\"ammo\":\"GREEN\",\"casualty\":\"RED\","
+                + "\"equipment\":\"BLACK\",\"urgentWia\":1,\"priorityWia\":0,"
+                + "\"routineWia\":2,\"kia\":0,\"savedAt\":\"2020-01-01T00:00:00Z\","
+                + "\"liquidNeeds\":\"  water; ice  \",\"ammoDetails\":\"\","
+                + "\"equipmentNotes\":\"   \"}}}");
+        JSONObject payload = envelope.getJSONObject("payload");
+        assertTrue(augmenter.accept("wearos:1", payload));
+        assertEquals("phone remarks\nLACE: L:YELLOW A:GREEN C:RED E:BLACK"
+                + " (WIA U:1 P:0 R:2 KIA:0) - Liquid: water; ice", fake.remarks);
+        payload.put("seq", 1).put("lace", JSONObject.NULL);
+        assertTrue(augmenter.accept("wearos:1", payload));
         assertEquals("phone remarks", fake.remarks);
     }
 
