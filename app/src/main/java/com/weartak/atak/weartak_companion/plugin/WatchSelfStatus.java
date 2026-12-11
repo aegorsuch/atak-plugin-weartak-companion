@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * SELF_STATUS v1: watch-owned PPE and physio contributions to the phone's own PLI.
+ * SELF_STATUS v1: watch-owned PPE, LACE and physio contributions to the phone's own PLI.
  * Each message is a full snapshot bound to the current authorized link and watch session.
  */
 final class WatchSelfStatus {
@@ -25,6 +25,7 @@ final class WatchSelfStatus {
     static final List<String> PPE_LEVELS = Arrays.asList(
             "None", "MOPP 0", "MOPP 1", "MOPP 2", "MOPP 3", "MOPP 4");
     static final List<String> MODELS = Arrays.asList("WEAROS", "GARMIN", "WATCHOS");
+    private static final List<String> LACE_LEVELS = Arrays.asList("GREEN", "YELLOW", "RED", "BLACK");
     private static final DateTimeFormatter CLOCK =
             DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US).withZone(ZoneOffset.UTC);
 
@@ -45,9 +46,10 @@ final class WatchSelfStatus {
 
     static final class Contribution {
         static final Contribution NONE =
-                new Contribution(null, null, null, null, null, null, false, Long.MAX_VALUE);
+                new Contribution(null, null, null, null, null, null, null, false, Long.MAX_VALUE);
 
         final String ppeLevel;
+        final String laceRemarks;
         final String deviceUid;
         final String model;
         /** Fresh samples only; null when absent, stale or not yet plausible. */
@@ -58,9 +60,10 @@ final class WatchSelfStatus {
         /** Wall-clock time when this contribution changes without a new message. */
         final long nextChangeAt;
 
-        Contribution(String ppeLevel, String deviceUid, String model, Sample hr, Sample skinTempF,
-                     Sample exertion, boolean wearosSnapshotFresh, long nextChangeAt) {
+        Contribution(String ppeLevel, String laceRemarks, String deviceUid, String model, Sample hr,
+                     Sample skinTempF, Sample exertion, boolean wearosSnapshotFresh, long nextChangeAt) {
             this.ppeLevel = ppeLevel;
+            this.laceRemarks = laceRemarks;
             this.deviceUid = deviceUid;
             this.model = model;
             this.hr = hr;
@@ -70,7 +73,7 @@ final class WatchSelfStatus {
             this.nextChangeAt = nextChangeAt;
         }
 
-        boolean isEmpty() { return ppeLevel == null && !hasPhysio(); }
+        boolean isEmpty() { return ppeLevel == null && laceRemarks == null && !hasPhysio(); }
 
         boolean hasPhysio() { return hr != null || skinTempF != null || exertion != null; }
 
@@ -99,6 +102,7 @@ final class WatchSelfStatus {
             StringBuilder line = new StringBuilder();
             // Remarks token is the user's compact form (MOPP0..MOPP4); the wire level keeps its space.
             if (ppeLevel != null && !"None".equals(ppeLevel)) line.append(ppeLevel.replace(" ", ""));
+            if (laceRemarks != null) segment(line, laceRemarks);
             if (hr != null) segment(line, "HR: " + hrText() + " bpm @ " + hr.clock());
             if (skinTempF != null) segment(line, "Skin: "
                     + String.format(Locale.US, "%.1f", skinTempF.value) + "F @ " + skinTempF.clock());
@@ -172,6 +176,8 @@ final class WatchSelfStatus {
     private String deviceUid;
     private String model;
     private String ppeLevel;
+    private String laceRemarks;
+    private boolean invalidLace;
     private Sample hr;
     private Sample skinTempF;
     private Sample exertion;
@@ -208,6 +214,18 @@ final class WatchSelfStatus {
             }
         } else if (ppe != null && ppe != JSONObject.NULL) {
             throw new IllegalArgumentException("Invalid PPE");
+        }
+
+        String nextLace = null;
+        boolean nextInvalidLace = false;
+        Object lace = payload.opt("lace");
+        if (lace != null && lace != JSONObject.NULL) {
+            try {
+                if (!(lace instanceof JSONObject)) throw new IllegalArgumentException("Invalid LACE");
+                nextLace = laceRemarks((JSONObject) lace);
+            } catch (IllegalArgumentException error) {
+                nextInvalidLace = true;
+            }
         }
 
         Sample nextHr = null, nextSkin = null, nextExertion = null;
@@ -249,6 +267,8 @@ final class WatchSelfStatus {
         deviceUid = uid;
         model = nextModel;
         ppeLevel = level;
+        laceRemarks = nextLace;
+        invalidLace = nextInvalidLace;
         hr = nextHr;
         skinTempF = nextSkin;
         exertion = nextExertion;
@@ -257,7 +277,8 @@ final class WatchSelfStatus {
     }
 
     synchronized void clear() {
-        link = session = deviceUid = model = ppeLevel = null;
+        link = session = deviceUid = model = ppeLevel = laceRemarks = null;
+        invalidLace = false;
         seq = -1;
         hr = skinTempF = exertion = null;
         receivedAt = 0L;
@@ -279,8 +300,78 @@ final class WatchSelfStatus {
                 && now < wearosExpiresAt;
         if (wearosFresh && (freshHr != null || freshSkin != null))
             next[0] = Math.min(next[0], wearosExpiresAt);
-        return new Contribution(ppeLevel, deviceUid, model, freshHr, freshSkin, freshExertion,
+        return new Contribution(ppeLevel, laceRemarks, deviceUid, model, freshHr, freshSkin, freshExertion,
                 wearosFresh, next[0]);
+    }
+
+    synchronized boolean hasInvalidLace() { return invalidLace; }
+
+    private static String laceRemarks(JSONObject lace) {
+        String liquid = laceLevel(lace, "liquid");
+        String ammo = laceLevel(lace, "ammo");
+        String casualty = laceLevel(lace, "casualty");
+        String equipment = laceLevel(lace, "equipment");
+        long urgent = laceCount(lace, "urgentWia");
+        long priority = laceCount(lace, "priorityWia");
+        long routine = laceCount(lace, "routineWia");
+        long kia = laceCount(lace, "kia");
+        Object savedAt = lace.opt("savedAt");
+        if (!(savedAt instanceof String)) throw new IllegalArgumentException("Invalid LACE savedAt");
+        try {
+            Instant.parse((String) savedAt);
+        } catch (java.time.DateTimeException error) {
+            throw new IllegalArgumentException("Invalid LACE savedAt", error);
+        }
+        StringBuilder result = new StringBuilder("LACE: L:").append(liquid).append(" A:").append(ammo)
+                .append(" C:").append(casualty).append(" E:").append(equipment)
+                .append(" (WIA U:").append(urgent).append(" P:").append(priority)
+                .append(" R:").append(routine).append(" KIA:").append(kia).append(')');
+        String[] keys = {"liquidNeeds", "ammoDetails", "equipmentNotes"};
+        String[] labels = {"Liquid", "Ammo", "Equipment"};
+        boolean first = true;
+        for (int i = 0; i < keys.length; i++) {
+            Object value = lace.opt(keys[i]);
+            if (value == null) continue;
+            if (!(value instanceof String)) throw new IllegalArgumentException("Invalid LACE note");
+            String note = (String) value;
+            if (note.length() > 512) throw new IllegalArgumentException("Invalid LACE note");
+            for (int j = 0; j < note.length(); j++) {
+                char ch = note.charAt(j);
+                if (Character.isISOControl(ch) || ch == '\ufffe' || ch == '\uffff')
+                    throw new IllegalArgumentException("Invalid LACE note");
+                if (Character.isHighSurrogate(ch)) {
+                    if (++j >= note.length() || !Character.isLowSurrogate(note.charAt(j)))
+                        throw new IllegalArgumentException("Invalid LACE note");
+                } else if (Character.isLowSurrogate(ch)) {
+                    throw new IllegalArgumentException("Invalid LACE note");
+                }
+            }
+            int start = 0, end = note.length();
+            while (start < end && whitespace(note.charAt(start))) start++;
+            while (end > start && whitespace(note.charAt(end - 1))) end--;
+            note = note.substring(start, end);
+            if (note.isEmpty()) continue;
+            result.append(first ? " - " : "; ").append(labels[i]).append(": ").append(note);
+            first = false;
+        }
+        return result.toString();
+    }
+
+    private static boolean whitespace(char ch) {
+        return Character.isWhitespace(ch) || Character.isSpaceChar(ch);
+    }
+
+    private static String laceLevel(JSONObject lace, String key) {
+        Object value = lace.opt(key);
+        if (!(value instanceof String) || !LACE_LEVELS.contains(value))
+            throw new IllegalArgumentException("Invalid LACE level");
+        return (String) value;
+    }
+
+    private static long laceCount(JSONObject lace, String key) {
+        long count = wholeNumber(lace.opt(key));
+        if (count > 99) throw new IllegalArgumentException("Invalid LACE count");
+        return count;
     }
 
     /** Returns the sample while its actual measurement time is fresh, tracking its next change. */

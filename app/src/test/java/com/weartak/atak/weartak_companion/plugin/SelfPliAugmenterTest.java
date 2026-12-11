@@ -1,10 +1,12 @@
 package com.weartak.atak.weartak_companion.plugin;
 
 import org.junit.Test;
+import org.json.JSONObject;
 
 import java.time.Instant;
 
 import static com.weartak.atak.weartak_companion.plugin.WatchSelfStatusTest.snapshot;
+import static com.weartak.atak.weartak_companion.plugin.WatchSelfStatusTest.lace;
 import static org.junit.Assert.*;
 
 public class SelfPliAugmenterTest {
@@ -15,6 +17,7 @@ public class SelfPliAugmenterTest {
         String managed = "";
         String biometrics = "";
         String physiology = "";
+        String lastLog = "";
         int remarkWrites, biometricWrites;
         long now = NOW;
         Runnable scheduled;
@@ -31,7 +34,7 @@ public class SelfPliAugmenterTest {
         @Override public void setPhysiology(WatchSelfStatus.Contribution c) {
             physiology = c.physiologyXml();
         }
-        @Override public void log(String message) { }
+        @Override public void log(String message) { lastLog = message; }
         @Override public long now() { return now; }
         @Override public void schedule(Runnable action, long delayMs) { scheduled = action; delay = delayMs; }
         @Override public void cancel(Runnable action) { if (scheduled == action) { scheduled = null; delay = -1; } }
@@ -64,6 +67,47 @@ public class SelfPliAugmenterTest {
         assertEquals("<physiology><device><model>WEAROS</model><uid>WATCH-UID</uid>"
                 + "<hr>72</hr></device></physiology>", fake.physiology);
         assertEquals("Medic, call 123\nMOPP2; HR: 72 bpm @ 18:15:30Z", augmenter.phoneRemarks());
+    }
+
+    @Test public void laceUpdatesAndExpiresWithoutRemovingPhoneRemarks() throws Exception {
+        Fake fake = new Fake();
+        fake.remarks = "phone remarks";
+        SelfPliAugmenter augmenter = start(fake);
+        assertTrue(augmenter.accept("wearos:1", snapshot("s1", 0, null, null, 0).put("lace", lace())));
+        String line = "LACE: L:YELLOW A:GREEN C:RED E:BLACK (WIA U:1 P:0 R:2 KIA:0)";
+        assertEquals("phone remarks\n" + line, fake.remarks);
+        assertTrue(augmenter.accept("wearos:1", snapshot("s1", 1, "MOPP 1", null, 0)
+                .put("lace", lace().put("kia", -1))));
+        assertEquals("phone remarks\nMOPP1", fake.remarks);
+        assertTrue(fake.lastLog.contains("invalid LACE"));
+        assertTrue(augmenter.accept("wearos:1", snapshot("s1", 2, null, null, 0).put("lace", lace())));
+        fake.advance(WatchSelfStatus.SNAPSHOT_TTL_MS);
+        assertEquals("phone remarks", fake.remarks);
+        assertTrue(augmenter.accept("wearos:1", snapshot("s1", 3, null, null, 0).put("lace", lace())));
+        augmenter.clear("watch disconnected");
+        assertEquals("phone remarks", fake.remarks);
+    }
+
+    @Test public void producerEnvelopeUpdatesAndRemovesLaceWithoutChangingPhoneText() throws Exception {
+        Fake fake = new Fake();
+        fake.remarks = "phone remarks";
+        SelfPliAugmenter augmenter = start(fake);
+        JSONObject envelope = new JSONObject("{\"vers\":1,\"msgType\":\"self_status\","
+                + "\"msgUid\":\"WATCH-UID\",\"src\":\"wearos\",\"payload\":{"
+                + "\"version\":1,\"session\":\"s1\",\"seq\":0,\"deviceUid\":\"WATCH-UID\","
+                + "\"model\":\"WEAROS\",\"ppe\":null,\"physio\":null,\"lace\":{"
+                + "\"liquid\":\"YELLOW\",\"ammo\":\"GREEN\",\"casualty\":\"RED\","
+                + "\"equipment\":\"BLACK\",\"urgentWia\":1,\"priorityWia\":0,"
+                + "\"routineWia\":2,\"kia\":0,\"savedAt\":\"2020-01-01T00:00:00Z\","
+                + "\"liquidNeeds\":\"  water; ice  \",\"ammoDetails\":\"\","
+                + "\"equipmentNotes\":\"   \"}}}");
+        JSONObject payload = envelope.getJSONObject("payload");
+        assertTrue(augmenter.accept("wearos:1", payload));
+        assertEquals("phone remarks\nLACE: L:YELLOW A:GREEN C:RED E:BLACK"
+                + " (WIA U:1 P:0 R:2 KIA:0) - Liquid: water; ice", fake.remarks);
+        payload.put("seq", 1).put("lace", JSONObject.NULL);
+        assertTrue(augmenter.accept("wearos:1", payload));
+        assertEquals("phone remarks", fake.remarks);
     }
 
     @Test public void repeatedSnapshotsAreIdempotentAndUpdatesReplaceTheLine() throws Exception {

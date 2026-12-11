@@ -21,6 +21,60 @@ public class WatchSelfStatusTest {
         return payload;
     }
 
+    static JSONObject lace() throws Exception {
+        return new JSONObject().put("liquid", "YELLOW").put("ammo", "GREEN")
+                .put("casualty", "RED").put("equipment", "BLACK")
+                .put("urgentWia", 1).put("priorityWia", 0).put("routineWia", 2).put("kia", 0)
+                .put("savedAt", "2026-10-22T18:00:00Z");
+    }
+
+    @Test public void laceSharesRemarksAndClearsWithFullSnapshotsAndExpiry() throws Exception {
+        WatchSelfStatus state = new WatchSelfStatus();
+        JSONObject report = lace().put("liquidNeeds", "\u00a0 water; ice \u00a0")
+                .put("ammoDetails", "").put("equipmentNotes", "battery");
+        assertTrue(state.accept("link", snapshot("s1", 0, "MOPP 2", 72, NOW).put("lace", report), NOW));
+        assertEquals("MOPP2; LACE: L:YELLOW A:GREEN C:RED E:BLACK (WIA U:1 P:0 R:2 KIA:0)"
+                + " - Liquid: water; ice; Equipment: battery; HR: 72 bpm @ 18:15:30Z",
+                state.current(NOW).remarksLine());
+        assertTrue(state.accept("link", snapshot("s1", 1, null, null, 0).put("lace", lace()), NOW));
+        assertFalse(state.current(NOW).isEmpty());
+        assertEquals("", state.current(NOW).biometricsXml());
+        assertTrue(state.current(NOW + WatchSelfStatus.SNAPSHOT_TTL_MS).isEmpty());
+        assertTrue(state.accept("link", snapshot("s2", 0, null, null, 0).put("lace", lace()), NOW));
+        assertTrue(state.accept("link", snapshot("s2", 1, null, null, 0).put("lace", JSONObject.NULL), NOW));
+        assertTrue(state.current(NOW).isEmpty());
+        assertTrue(state.accept("link", snapshot("s2", 2, null, null, 0).put("lace", lace()), NOW));
+        assertTrue(state.accept("link", snapshot("s2", 3, null, null, 0), NOW));
+        assertTrue(state.current(NOW).isEmpty());
+    }
+
+    @Test public void invalidLaceDoesNotRejectOtherSnapshotFields() throws Exception {
+        WatchSelfStatus state = new WatchSelfStatus();
+        String maxNote = new String(new char[512]).replace('\0', 'x');
+        assertTrue(state.accept("link", snapshot("s1", 0, null, null, 0)
+                .put("lace", lace().put("liquidNeeds", maxNote)), NOW));
+        assertFalse(state.hasInvalidLace());
+        assertTrue(state.current(NOW).remarksLine().endsWith(maxNote));
+        assertTrue(state.accept("link", snapshot("s1", 1, null, null, 0)
+                .put("lace", lace().put("liquidNeeds", "\ud83d\ude00")), NOW));
+        assertFalse(state.hasInvalidLace());
+        Object[] invalid = {
+                "bad", lace().put("liquid", "blue"), lace().put("urgentWia", 100),
+                lace().put("priorityWia", 1.5), lace().put("savedAt", "bad"),
+                lace().put("liquidNeeds", maxNote + "x"), lace().put("ammoDetails", "x\ny"),
+                lace().put("equipmentNotes", JSONObject.NULL), lace().put("ammoDetails", "\ud800"),
+                lace().put("ammoDetails", "\udc00"), lace().put("ammoDetails", "\ufffe")
+        };
+        int seq = 2;
+        for (Object bad : invalid) {
+            assertTrue(state.accept("link", snapshot("s1", seq++, "MOPP 1", 72, NOW).put("lace", bad), NOW));
+            assertTrue(state.hasInvalidLace());
+            assertEquals("MOPP1; HR: 72 bpm @ 18:15:30Z", state.current(NOW).remarksLine());
+        }
+        assertTrue(state.accept("link", snapshot("s1", seq, null, null, 0), NOW));
+        assertFalse(state.hasInvalidLace());
+    }
+
     @Test public void exactSharedRemarksLineAndBiometricsSchema() throws Exception {
         WatchSelfStatus state = new WatchSelfStatus();
         assertTrue(state.accept("link", snapshot("s1", 0, "MOPP 2", 72, NOW), NOW));
