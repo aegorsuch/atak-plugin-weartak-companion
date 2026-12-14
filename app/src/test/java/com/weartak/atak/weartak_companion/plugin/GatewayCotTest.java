@@ -114,4 +114,46 @@ public class GatewayCotTest {
         assertFalse(GatewayCot.supportedType("u-d-p"));
         assertFalse(GatewayCot.supportedType("t-x-g-c"));
     }
+
+    @Test public void watchAlertCancellationUsesPhysiologyDeviceIdentity() {
+        String cancellation = "<event version='2.0' uid='alert-id' type='b-a-o-can'"
+                + " time='2026-12-14T19:00:00Z' start='2026-12-14T19:00:00Z'"
+                + " stale='2026-12-14T19:05:00Z' how='h-e'>"
+                + "<point lat='1' lon='2' hae='0' ce='9999' le='9999'/>"
+                + "<detail><physiology alertState='CANCEL'><device>"
+                + "<model>WEAROS</model><uid>watch-one</uid>"
+                + "</device></physiology><emergency cancel='true'>WATCH</emergency></detail></event>";
+        GatewayCot.validatePeer(cancellation, "watch-one");
+        assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validatePeer(cancellation, "watch-two"));
+        assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validatePeer(cancellation.replace("<uid>watch-one</uid>", ""), "watch-one"));
+        String biometric = cancellation.replace("<physiology alertState='CANCEL'>", "<biometrics>")
+                .replace("</physiology>", "</biometrics>");
+        GatewayCot.validatePeer(biometric, "watch-one");
+        String conflictingLink = cancellation.replace("<detail>", "<detail><link uid='watch-two'/>");
+        assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validatePeer(conflictingLink, "watch-one"));
+        String conflictingBiometric = cancellation.replace("<detail>",
+                "<detail><biometrics><device><uid>watch-two</uid></device></biometrics>");
+        assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validatePeer(conflictingBiometric, "watch-one"));
+    }
+
+    @Test public void unsupportedDeletionIsDistinctFromMalformedOrUnownedEvents() throws Exception {
+        String marker = GatewayCot.build("{\"msgType\":\"marker\",\"payload\":{\"uid\":\"point-id\","
+                + "\"title\":\"Point\",\"type\":\"a-f-G\",\"lat\":1,\"lon\":2}}",
+                "watch-one", "WATCH");
+        String deletion = marker.replace("type='a-f-G'", "type='t-x-d-d'");
+        GatewayCot.UnsupportedTypeException rejected = assertThrows(
+                GatewayCot.UnsupportedTypeException.class, () -> GatewayCot.validate(deletion));
+        assertTrue(rejected.getMessage().contains("t-x-d-d"));
+        IllegalArgumentException malformed = assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validate(deletion.replace("uid='point-id'", "uid=''")));
+        assertFalse(malformed instanceof GatewayCot.UnsupportedTypeException);
+        IllegalArgumentException unowned = assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validatePeer(marker, "watch-two"));
+        assertFalse(unowned instanceof GatewayCot.UnsupportedTypeException);
+        GatewayCot.validatePeer(marker, "watch-one");
+    }
 }
