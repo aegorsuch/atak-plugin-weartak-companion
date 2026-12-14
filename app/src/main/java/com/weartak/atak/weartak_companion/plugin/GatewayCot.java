@@ -103,7 +103,8 @@ final class GatewayCot {
                 throw new IllegalArgumentException("Watch marker is not linked to negotiated identity");
         } else if (isEmergencyType(type)) {
             String sender = firstLinkedUid(xml);
-            if (sender == null) sender = firstBiometricUid(xml);
+            if (sender == null) sender = firstDeviceUid(xml, "biometrics");
+            if (sender == null) sender = firstDeviceUid(xml, "physiology");
             if (!peerUid.equals(sender))
                 throw new IllegalArgumentException("Watch alert is not owned by negotiated identity");
         } else if (isChatType(type) && !peerUid.equals(readChat(xml).senderUid)) {
@@ -254,10 +255,10 @@ final class GatewayCot {
         } catch (Exception e) { return null; }
     }
 
-    private static String firstBiometricUid(String xml) {
+    private static String firstDeviceUid(String xml, String detailName) {
         try {
-            Element biometrics = first(document(xml).getDocumentElement(), "biometrics");
-            Element device = biometrics == null ? null : first(biometrics, "device");
+            Element detail = first(document(xml).getDocumentElement(), detailName);
+            Element device = detail == null ? null : first(detail, "device");
             Element uid = device == null ? null : first(device, "uid");
             return uid == null ? null : uid.getTextContent().trim();
         } catch (Exception e) { return null; }
