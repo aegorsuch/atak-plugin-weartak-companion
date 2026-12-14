@@ -280,7 +280,15 @@ final class MultiwatchGateway {
                             if (!peer.negotiation.accepts(env.getString("session"), receiveSession))
                                 throw new IllegalArgumentException("Unnegotiated/stale gateway data");
                             String cot = env.getString("cot");
-                            com.atakmap.coremap.cot.event.CotEvent event = GatewayCot.validate(cot);
+                            com.atakmap.coremap.cot.event.CotEvent event;
+                            try {
+                                event = GatewayCot.validate(cot);
+                            } catch (GatewayCot.UnsupportedTypeException e) {
+                                peer.error = "Gateway event not forwarded: " + e.getMessage();
+                                LogX.w(TAG, peer.device.address + ": " + peer.error);
+                                render();
+                                return;
+                            }
                             GatewayCot.validatePeer(cot, peer.uid);
                             GatewayCot.ChatRoute chat = GatewayCot.isChatType(event.getType())
                                     ? GatewayCot.readChat(cot) : null;

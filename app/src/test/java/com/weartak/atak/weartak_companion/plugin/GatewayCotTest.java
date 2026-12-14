@@ -139,4 +139,21 @@ public class GatewayCotTest {
         assertThrows(IllegalArgumentException.class,
                 () -> GatewayCot.validatePeer(conflictingBiometric, "watch-one"));
     }
+
+    @Test public void unsupportedDeletionIsDistinctFromMalformedOrUnownedEvents() throws Exception {
+        String marker = GatewayCot.build("{\"msgType\":\"marker\",\"payload\":{\"uid\":\"point-id\","
+                + "\"title\":\"Point\",\"type\":\"a-f-G\",\"lat\":1,\"lon\":2}}",
+                "watch-one", "WATCH");
+        String deletion = marker.replace("type='a-f-G'", "type='t-x-d-d'");
+        GatewayCot.UnsupportedTypeException rejected = assertThrows(
+                GatewayCot.UnsupportedTypeException.class, () -> GatewayCot.validate(deletion));
+        assertTrue(rejected.getMessage().contains("t-x-d-d"));
+        IllegalArgumentException malformed = assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validate(deletion.replace("uid='point-id'", "uid=''")));
+        assertFalse(malformed instanceof GatewayCot.UnsupportedTypeException);
+        IllegalArgumentException unowned = assertThrows(IllegalArgumentException.class,
+                () -> GatewayCot.validatePeer(marker, "watch-two"));
+        assertFalse(unowned instanceof GatewayCot.UnsupportedTypeException);
+        GatewayCot.validatePeer(marker, "watch-one");
+    }
 }

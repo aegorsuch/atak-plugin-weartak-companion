@@ -21,6 +21,12 @@ import org.xml.sax.InputSource;
 final class GatewayCot {
     private GatewayCot() {}
 
+    static final class UnsupportedTypeException extends IllegalArgumentException {
+        UnsupportedTypeException(String type) {
+            super("Unsupported Gateway CoT type: " + type);
+        }
+    }
+
     static final class ChatRoute {
         final String uid;
         final String senderUid;
@@ -76,8 +82,10 @@ final class GatewayCot {
         if (xml == null || xml.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 32768)
             throw new IllegalArgumentException("Gateway CoT exceeds 32 KiB");
         CotEvent event = CotEvent.parse(xml);
-        if (event == null || !event.isValid() || !supportedType(event.getType()))
+        if (event == null || !event.isValid())
             throw new IllegalArgumentException("Unsupported gateway map, position, alert, or chat CoT");
+        if (!supportedType(event.getType()))
+            throw new UnsupportedTypeException(event.getType());
         if (isChatType(event.getType())) readChat(xml);
         return event;
     }

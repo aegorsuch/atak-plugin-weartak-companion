@@ -98,6 +98,12 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   watches, relay supported traffic, disconnect/reconnect one, and switch purpose.
   Gateway stays in BLE mode, does not provision settings, and leaves each watch's
   configuration unchanged.
+- [ ] **Gateway event rejection:** delete a watch point while connected. Gateway
+  reports unsupported `t-x-d-d` without disconnecting the watch; subsequent
+  supported point updates still relay. Deletion is not propagated, so existing
+  copies may remain. Malformed events, wrong session tokens, and mismatched watch
+  identities must still be rejected. On an isolated test network, confirm a manual
+  alert cancellation with physiology device identity relays without disconnecting.
 - [ ] **Location diagnostics (compatible Traditional BLE watch):** enable/disable
   diagnostics, disconnect, and deny location permission. Diagnostics stop when
   disabled/disconnected, report unavailable permission/provider state, and do not
