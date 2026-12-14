@@ -98,12 +98,17 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   watches, relay supported traffic, disconnect/reconnect one, and switch purpose.
   Gateway stays in BLE mode, does not provision settings, and leaves each watch's
   configuration unchanged.
-- [ ] **Gateway event rejection:** delete a watch point while connected. Gateway
-  reports unsupported `t-x-d-d` without disconnecting the watch; subsequent
-  supported point updates still relay. Deletion is not propagated, so existing
-  copies may remain. Malformed events, wrong session tokens, and mismatched watch
-  identities must still be rejected. On an isolated test network, confirm a manual
-  alert cancellation with physiology device identity relays without disconnecting.
+- [ ] **Gateway point deletion:** create/update a point from a Gateway watch, then
+  delete it. Its unchanged ATAK copy and other connected Gateway watch copies are
+  removed without disconnecting; a separate TAK device keeps its copy and receives
+  no deletion. Reconnect a watch and restart the phone plugin: deleted points must
+  not reappear from queued updates or snapshots. Unknown/foreign points, watch
+  positions, alerts, locally edited points and deletions older than the latest
+  point revision must be rejected without disconnecting the watch. Points imported
+  before Gateway ownership tracking require a new watch revision before deletion
+  can be authorized. Repeat with an unsupported event type: report rejection but
+  preserve connection. On an isolated test network, confirm a manual alert
+  cancellation with physiology device identity relays without disconnecting.
 - [ ] **Location diagnostics (compatible Traditional BLE watch):** enable/disable
   diagnostics, disconnect, and deny location permission. Diagnostics stop when
   disabled/disconnected, report unavailable permission/provider state, and do not

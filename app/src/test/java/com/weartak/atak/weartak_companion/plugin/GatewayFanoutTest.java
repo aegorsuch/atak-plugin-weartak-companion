@@ -34,4 +34,16 @@ public class GatewayFanoutTest {
         b.offer("entity", "revision1");
         assertEquals(1, b.size());
     }
+
+    @Test public void deletionReplacesQueuedPointEvenWhenQueueIsFullAndRetriesRejectedWrite() {
+        GatewayFanout queue = new GatewayFanout();
+        queue.offer("point", "point-update");
+        for (int i = 1; i < GatewayFanout.LIMIT; i++) queue.offer("other-" + i, "other");
+        assertTrue(queue.offer("point", "point-delete"));
+        assertFalse(queue.drain(xml -> false));
+        List<String> sent = new ArrayList<>();
+        assertTrue(queue.drain(xml -> { sent.add(xml); return true; }));
+        assertEquals("point-delete", sent.get(0));
+        assertEquals(GatewayFanout.LIMIT - 1, queue.size());
+    }
 }

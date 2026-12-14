@@ -140,12 +140,24 @@ public class BleCotBridge {
     }
 
     void forwardGatewayCot(String xml) {
+        forwardGatewayCot(xml, null);
+    }
+
+    void forwardGatewayCot(String xml, String pointRevision) {
         CotEvent event = GatewayCot.validate(xml);
+        if (GatewayCot.isDeletionType(event.getType()))
+            throw new IllegalArgumentException("Gateway deletion must stay local");
         if (internalCotDispatcher == null || externalCotDispatcher == null) {
             throw new IllegalStateException("ATAK CoT dispatchers unavailable");
         }
         Bundle extras = new Bundle();
         extras.putBoolean(PhoneMarkerMapRelay.WATCH_IMPORT, true);
+        if (pointRevision != null) {
+            extras.putString(GatewayMapBridge.IMPORT_REVISION, pointRevision);
+            extras.putString(GatewayMapBridge.IMPORT_TIMING, new SourceCotTiming(
+                    event.getTime().getMilliseconds(), event.getStart().getMilliseconds(),
+                    event.getStale().getMilliseconds()).encode());
+        }
         internalCotDispatcher.dispatch(event, extras);
         externalCotDispatcher.dispatch(event);
     }

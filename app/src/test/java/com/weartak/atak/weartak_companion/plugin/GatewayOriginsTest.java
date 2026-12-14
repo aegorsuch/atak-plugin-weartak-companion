@@ -35,6 +35,9 @@ public class GatewayOriginsTest {
         origins.claim("marker", "watch1");
         assertTrue(origins.contains("position"));
         assertTrue(origins.contains("marker"));
+        assertTrue(origins.ownedBy("marker", "watch1"));
+        assertFalse(origins.ownedBy("marker", "watch2"));
+        assertFalse(origins.ownedBy("unknown", "watch1"));
         origins.claim("marker", "watch1");
         assertThrows(IllegalArgumentException.class, () -> origins.claim("marker", "watch2"));
         assertFalse(origins.contains("network-only"));
