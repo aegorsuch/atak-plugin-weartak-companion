@@ -217,8 +217,8 @@ final class MultiwatchGateway {
                 final String handshake = peer.protocolSession;
                 peer.negotiationTimeout = () -> {
                     if (!valid() || peer.negotiated || !handshake.equals(peer.protocolSession)) return;
-                    pause(peer);
-                    peer.error = "Unsupported watch: Gateway v1 handshake timed out (10s). Update WearTAK.";
+                    if (!client.retryGatewayHandshake(peer.bleSession)) return;
+                    peer.error = "Gateway handshake timed out (10s); retrying bonded watch.";
                     LogX.w(TAG, peer.error);
                     render();
                 };
@@ -255,6 +255,7 @@ final class MultiwatchGateway {
                             peer.callsign = env.getString("callsign");
                             peer.team = env.optString("team", "");
                             peer.role = env.optString("role", "");
+                            client.confirmGatewayHandshake(receiveSession);
                             prefs.edit().putString("uid_" + peer.device.address, peer.uid)
                                     .putString("callsign_" + peer.device.address, peer.callsign)
                                     .putString("team_" + peer.device.address, peer.team)

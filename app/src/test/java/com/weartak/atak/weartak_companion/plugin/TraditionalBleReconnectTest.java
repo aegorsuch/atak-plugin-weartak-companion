@@ -181,6 +181,35 @@ public class TraditionalBleReconnectTest {
         assertEquals(60000, scheduler.delay());
     }
 
+    @Test public void gatewayHandshakeTimeoutKeepsBackoffUntilProtocolIsReady() {
+        controller.start(true);
+        controller.onReady("bonded-watch", false);
+        controller.onLoss();
+        assertEquals(2000, scheduler.delay());
+        scheduler.fire();
+        assertEquals("bonded-watch", transport.address);
+        controller.onReady("bonded-watch", false);
+        controller.onLoss();
+        assertEquals(60000, scheduler.delay());
+        scheduler.fire();
+        controller.onReady("bonded-watch", false);
+        controller.onProtocolReady();
+        controller.onLoss();
+        assertEquals(2000, scheduler.delay());
+    }
+
+    @Test public void gatewayHandshakeRetryIsCancelledByManualDisconnectOrTrustLoss() {
+        controller.start(true);
+        controller.onReady("bonded-watch", false);
+        controller.onLoss();
+        Runnable retry = scheduler.first();
+        controller.disarm();
+        retry.run();
+        controller.resume();
+        assertEquals(0, transport.connects);
+        assertTrue(scheduler.pending.isEmpty());
+    }
+
     @Test public void readinessStopsRetryAndRestartsBoundedHealthProbe() {
         ready();
         controller.onLoss();

@@ -25,7 +25,19 @@ field_report_regressions:
         | sha256sum --check
       main=app/src/main/java/com/weartak/atak/weartak_companion/plugin
       tests=app/src/test/java/com/weartak/atak/weartak_companion/plugin
+      mkdir -p .regression-stubs
+      printf '%s\n' \
+        'package com.weartak.atak.weartak_companion.plugin;' \
+        'class WearTakBleClient {' \
+        '  static class DiscoveredDevice {}' \
+        '  interface BondedCompanionListener {' \
+        '    void onFound(DiscoveredDevice device);' \
+        '    void onUnavailable(String reason);' \
+        '  }' \
+        '}' > .regression-stubs/WearTakBleClient.java
       javac -cp '.regression-libs/*' -d .regression-classes \
+        .regression-stubs/WearTakBleClient.java \
+        "$main/SystemBondedWatchConnection.java" "$main/TraditionalBleReconnect.java" "$tests/TraditionalBleReconnectTest.java" \
         "$main/DittoCInteropCompat.java" \
         "$main/DittoConnectionDiagnostics.java" "$tests/DittoConnectionDiagnosticsTest.java" \
         "$main/DittoMeshDiagnostics.java" "$tests/DittoMeshDiagnosticsTest.java" \
@@ -61,6 +73,7 @@ field_report_regressions:
         "$tests/SourceCotTimingTest.java" \
         "$tests/GarminEntityAdapterTest.java" "$tests/GarminEntityForwarderTest.java"
       java -cp '.regression-classes:.regression-libs/*' org.junit.runner.JUnitCore \
+        com.weartak.atak.weartak_companion.plugin.TraditionalBleReconnectTest \
         com.weartak.atak.weartak_companion.plugin.DittoConnectionDiagnosticsTest \
         com.weartak.atak.weartak_companion.plugin.DittoMeshDiagnosticsTest \
         com.weartak.atak.weartak_companion.plugin.DittoCotAdapterTest \

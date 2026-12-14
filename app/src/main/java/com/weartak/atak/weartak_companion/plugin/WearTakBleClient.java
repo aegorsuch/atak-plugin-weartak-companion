@@ -1242,6 +1242,19 @@ public class WearTakBleClient {
         return true;
     }
 
+    synchronized boolean retryGatewayHandshake(long expectedSession) {
+        if (!gatewayOnly || !started || expectedSession < 0
+                || expectedSession != getReadySession()) return false;
+        resetSession("gateway handshake timeout");
+        reconnect.onLoss();
+        return true;
+    }
+
+    synchronized void confirmGatewayHandshake(long expectedSession) {
+        if (gatewayOnly && expectedSession >= 0 && expectedSession == getReadySession())
+            reconnect.onProtocolReady();
+    }
+
     private AutoReconnectPreference reconnectPreference() {
         return new AutoReconnectPreference(PluginPrefs.get(baseContext, retryPreferences));
     }
@@ -1716,7 +1729,7 @@ public class WearTakBleClient {
                 servicesReady = true;
                 refreshingServices = false;
                 if (automaticReconnectAllowed) reconnectPreference().arm(gatt.getDevice().getAddress());
-                reconnect.onReady(gatt.getDevice().getAddress());
+                reconnect.onReady(gatt.getDevice().getAddress(), !gatewayOnly);
                 cancelConnectRetry();
                 setConnected(true);
                 JsonListener l = jsonListener.get();
