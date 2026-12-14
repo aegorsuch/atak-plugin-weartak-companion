@@ -707,7 +707,9 @@ previously services-ready bonded address can resume automatically. Connected,
 Gateway-ready watches stay at the top of the list in stable order. Disconnect
 cancels only that peer's GATT session and retries; Remove also forgets its
 Gateway admission. A bonded watch that lacks the Gateway v1 handshake shows an
-unsupported-watch error and is not used for routing.
+error and is not used for routing. Handshake timeouts retry the same bonded watch
+after 2 seconds, then at 60-second intervals until negotiation succeeds. Manual
+disconnect, removal, or lost trust stops its retries.
 
 Gateway requires a WearOS WearTAK build containing the WEARTAK-154 Gateway v1
 session protocol and **Use WearTAK Companion** enabled on each watch. Older

@@ -59,13 +59,22 @@ final class TraditionalBleReconnect {
     }
 
     void onReady(String address) {
+        onReady(address, true);
+    }
+
+    void onReady(String address, boolean confirmed) {
         cancel();
         target = address;
         setupOnly = false;
         ready = true;
         retrying = awaiting = false;
-        failures = missed = 0;
+        if (confirmed) failures = 0;
+        missed = 0;
         scheduleHealth();
+    }
+
+    void onProtocolReady() {
+        if (ready) failures = 0;
     }
 
     void onLoss() {
