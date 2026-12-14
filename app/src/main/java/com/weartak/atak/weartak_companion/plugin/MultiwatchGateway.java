@@ -40,6 +40,7 @@ final class MultiwatchGateway {
             for (Peer peer : peers.values()) {
                 if (!current(peer) || !peer.negotiated || peer.client == null
                         || !peer.client.gatewayTxIdle()) continue;
+                queueDeletions(peer);
                 boolean accepted = peer.fanout.drain(xml -> sendMap(peer, xml));
                 if (!accepted) peer.error = "Map output blocked; retrying paced handoff";
             }
@@ -63,6 +64,7 @@ final class MultiwatchGateway {
         Runnable negotiationTimeout;
         final GatewayFanout fanout = new GatewayFanout();
         final GatewayNegotiation negotiation = new GatewayNegotiation();
+        final LinkedHashSet<String> pendingDeletions = new LinkedHashSet<>();
         final Map<String, String> received = new LinkedHashMap<String, String>(512, 0.75f, true);
         String team, role;
         long delivered;
@@ -194,6 +196,7 @@ final class MultiwatchGateway {
                 peer.negotiation.clear();
                 peer.protocolSession = null;
                 peer.fanout.clear();
+                peer.pendingDeletions.clear();
                 peer.received.clear();
                 if (peer.negotiationTimeout != null) main.removeCallbacks(peer.negotiationTimeout);
             } else peer.status = "Negotiating…";
@@ -263,10 +266,13 @@ final class MultiwatchGateway {
                             peer.negotiated = true;
                             peer.status = "CONNECTED";
                             main.removeCallbacks(peer.negotiationTimeout);
+                            peer.pendingDeletions.addAll(maps.deletions().keySet());
+                            queueDeletions(peer);
                             for (Peer other : peers.values()) {
                                 if (other == peer || !other.negotiated) continue;
                                 for (Map.Entry<String, String> previous : other.received.entrySet()) {
-                                    if (GatewayReplay.allows(previous.getValue(), peer.uid,
+                                    if (!maps.isDeleted(previous.getKey())
+                                            && GatewayReplay.allows(previous.getValue(), peer.uid,
                                             System.currentTimeMillis())
                                             && !peer.fanout.offer(previous.getKey(), previous.getValue()))
                                         peer.error = "Map snapshot queue full (128)";
@@ -289,18 +295,36 @@ final class MultiwatchGateway {
                                 render();
                                 return;
                             }
+                            if (GatewayCot.isDeletionType(event.getType())) {
+                                receiveDeletion(peer, cot);
+                                render();
+                                return;
+                            }
                             GatewayCot.validatePeer(cot, peer.uid);
                             GatewayCot.ChatRoute chat = GatewayCot.isChatType(event.getType())
                                     ? GatewayCot.readChat(cot) : null;
-                            if (chat == null) maps.origin(event.getUID(), peer.device.address);
+                            if (chat == null && !GatewayCot.isPointType(event.getType()))
+                                maps.origin(event.getUID(), peer.device.address);
                             String previous = peer.received.get(event.getUID());
                             if (cot.equals(previous)) return;
                             if (previous != null && GatewayCot.isChatType(event.getType()))
                                 throw new IllegalArgumentException("Conflicting duplicate chat message");
                             if (previous != null && event.getTime().getMilliseconds()
                                     < GatewayCot.validate(previous).getTime().getMilliseconds()) return;
+                            String pointRevision = null;
+                            if (GatewayCot.isPointType(event.getType())) {
+                                pointRevision = maps.beginPointImport(event, peer.uid, peer.device.address);
+                                if (pointRevision == null) {
+                                    if (maps.isDeleted(event.getUID())) {
+                                        peer.error = "Point update rejected: point was deleted";
+                                        LogX.w(TAG, peer.device.address + ": " + peer.error);
+                                        render();
+                                    }
+                                    return;
+                                }
+                            }
                             if (chat != null) rememberChatOrigin(chat.senderUid + "|" + chat.messageId);
-                            bridge.forwardGatewayCot(cot);
+                            bridge.forwardGatewayCot(cot, pointRevision);
                             peer.received.put(event.getUID(), cot);
                             while (peer.received.size() > 512)
                                 peer.received.remove(peer.received.keySet().iterator().next());
@@ -349,6 +373,7 @@ final class MultiwatchGateway {
         peer.negotiation.clear();
         peer.protocolSession = null;
         peer.fanout.clear();
+        peer.pendingDeletions.clear();
         if (peer.client == null) return;
         peer.client.setGatewayHealthSession(null);
         peer.client.setJsonListener(null);
@@ -433,7 +458,44 @@ final class MultiwatchGateway {
     }
 
     private void error(String message) { status = message; LogX.w(TAG, message); render(); }
+    private void receiveDeletion(Peer source, String cot) {
+        GatewayCot.Deletion deletion = GatewayCot.readDeletion(cot);
+        try {
+            for (Peer peer : peers.values()) {
+                if (deletion.targetUid.equals(peer.uid))
+                    throw new GatewayPointLedger.RejectedDeletion("Watch positions cannot be deleted");
+            }
+            String xml = GatewayCot.deletionCot(deletion);
+            maps.deletePoint(deletion, source.uid, xml);
+            for (Peer peer : peers.values()) {
+                peer.received.remove(deletion.targetUid);
+                if (peer.negotiated) {
+                    peer.pendingDeletions.add(deletion.targetUid);
+                    queueDeletions(peer);
+                }
+            }
+            ++source.forwarded;
+            source.error = null;
+            LogX.i(TAG, source.device.address
+                    + ": owned point deleted locally; Gateway copies queued, no TAK network delete");
+        } catch (GatewayPointLedger.RejectedDeletion e) {
+            source.error = "Point deletion rejected: " + e.getMessage();
+            LogX.w(TAG, source.device.address + ": " + source.error);
+        }
+    }
+
+    private void queueDeletions(Peer peer) {
+        java.util.Iterator<String> iterator = peer.pendingDeletions.iterator();
+        while (iterator.hasNext()) {
+            String uid = iterator.next();
+            String xml = maps.deletion(uid);
+            if (xml != null && !peer.fanout.offer(uid, xml)) break;
+            iterator.remove();
+        }
+    }
+
     private void fanout(String uid, String xml, Peer source) {
+        if (maps != null && maps.isDeleted(uid)) return;
         for (Peer peer : peers.values()) {
             if (peer == source || !peer.negotiated || uid.equals(peer.uid)) continue;
             if (!peer.fanout.offer(uid, xml)) {
@@ -446,6 +508,8 @@ final class MultiwatchGateway {
     private boolean sendMap(Peer peer, String xml) {
         if (!peer.negotiated || peer.bleSession != peer.client.getReadySession()) return false;
         try {
+            GatewayCot.ReplayEvent event = GatewayCot.readReplayEvent(xml);
+            if (!GatewayCot.isDeletionType(event.type) && maps.isDeleted(event.uid)) return true;
             String envelope = new JSONObject().put("msg_type", "gateway_cot")
                     .put("session", peer.protocolSession).put("cot", xml).toString();
             if (!peer.client.writeJsonLineToWatch(envelope, peer.bleSession)) return false;

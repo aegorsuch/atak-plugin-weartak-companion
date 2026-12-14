@@ -69,13 +69,69 @@ final class GatewayCot {
 
     static boolean isChatType(String type) { return "b-t-f".equals(type); }
 
+    static boolean isDeletionType(String type) { return "t-x-d-d".equals(type); }
+
+    static boolean isPointType(String type) {
+        return PhoneMarkerRelay.supportedType(type) && !isPositionType(type);
+    }
+
+    static final class Deletion {
+        final String uid, targetUid;
+        final long time;
+        Deletion(String uid, String targetUid, long time) {
+            this.uid = uid;
+            this.targetUid = targetUid;
+            this.time = time;
+        }
+    }
+
+    static Deletion readDeletion(String xml) {
+        try {
+            Element root = document(xml).getDocumentElement();
+            if (!"event".equals(root.getTagName()) || !isDeletionType(root.getAttribute("type")))
+                throw new IllegalArgumentException("Unsupported Gateway deletion");
+            String uid = required(root.getAttribute("uid"), "Deletion event UID");
+            Element detail = first(root, "detail");
+            List<Element> links = detail == null ? new ArrayList<>() : children(detail, "link");
+            if (links.size() != 1 || first(detail, "__forcedelete") == null)
+                throw new IllegalArgumentException("Gateway deletion requires one target and forcedelete");
+            Element link = links.get(0);
+            String target = required(link.getAttribute("uid"), "Deletion target UID");
+            if (uid.length() > 512 || target.length() > 512
+                    || uid.chars().anyMatch(Character::isISOControl)
+                    || target.chars().anyMatch(Character::isISOControl))
+                throw new IllegalArgumentException("Invalid Gateway deletion UID");
+            if (uid.equals(target) || !"none".equals(link.getAttribute("relation"))
+                    || !"none".equals(link.getAttribute("type")))
+                throw new IllegalArgumentException("Invalid Gateway deletion target");
+            long time = Instant.parse(required(root.getAttribute("time"), "Deletion time")).toEpochMilli();
+            if (time <= 0) throw new IllegalArgumentException("Invalid Gateway deletion time");
+            return new Deletion(uid, target, time);
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Malformed Gateway deletion", e);
+        }
+    }
+
+    static String deletionCot(Deletion deletion) {
+        String time = Instant.ofEpochMilli(deletion.time).toString();
+        String stale = Instant.ofEpochMilli(deletion.time).plusSeconds(86400).toString();
+        return "<event version='2.0' uid='" + xml(deletion.uid) + "' type='t-x-d-d' time='"
+                + time + "' start='" + time + "' stale='" + stale
+                + "' how='h-g-i-g-o'><point lat='0' lon='0' hae='0' ce='9999999' le='9999999'/>"
+                + "<detail><link uid='" + xml(deletion.targetUid)
+                + "' relation='none' type='none'/><__forcedelete/></detail></event>";
+    }
+
     static boolean chatAllowsRecipient(ChatRoute chat, String peerUid) {
         return chat.broadcast || chat.recipients.contains(peerUid);
     }
 
     static boolean supportedType(String type) {
         return type != null && (PhoneMarkerRelay.supportedType(type)
-                || isPositionType(type) || isEmergencyType(type) || isChatType(type));
+                || isPositionType(type) || isEmergencyType(type) || isChatType(type)
+                || isDeletionType(type));
     }
 
     static CotEvent validate(String xml) {
@@ -87,6 +143,7 @@ final class GatewayCot {
         if (!supportedType(event.getType()))
             throw new UnsupportedTypeException(event.getType());
         if (isChatType(event.getType())) readChat(xml);
+        if (isDeletionType(event.getType())) readDeletion(xml);
         return event;
     }
 
@@ -94,7 +151,8 @@ final class GatewayCot {
         if (xml == null || xml.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 256 * 1024)
             throw new IllegalArgumentException("Ditto CoT exceeds 256 KiB");
         CotEvent event = CotEvent.parse(xml);
-        if (event == null || !event.isValid() || !supportedType(event.getType()))
+        if (event == null || !event.isValid() || !supportedType(event.getType())
+                || isDeletionType(event.getType()))
             throw new IllegalArgumentException("Unsupported Ditto CoT document");
         if (isChatType(event.getType())) readChat(xml);
         return event;
@@ -103,7 +161,9 @@ final class GatewayCot {
     static void validatePeer(String xml, String peerUid) {
         CotEvent event = validate(xml);
         String type = event.getType();
-        if (isPositionType(type)) {
+        if (isDeletionType(type)) {
+            throw new IllegalArgumentException("Gateway deletion requires point ownership validation");
+        } else if (isPositionType(type)) {
             if (!peerUid.equals(event.getUID()))
                 throw new IllegalArgumentException("Watch position UID does not match negotiated identity");
         } else if (PhoneMarkerRelay.supportedType(type)) {

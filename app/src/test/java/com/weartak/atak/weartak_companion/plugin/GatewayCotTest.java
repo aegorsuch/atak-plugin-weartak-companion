@@ -140,20 +140,41 @@ public class GatewayCotTest {
                 () -> GatewayCot.validatePeer(conflictingBiometric, "watch-one"));
     }
 
-    @Test public void unsupportedDeletionIsDistinctFromMalformedOrUnownedEvents() throws Exception {
+    @Test public void unsupportedTypeIsDistinctFromMalformedOrUnownedEvents() throws Exception {
         String marker = GatewayCot.build("{\"msgType\":\"marker\",\"payload\":{\"uid\":\"point-id\","
                 + "\"title\":\"Point\",\"type\":\"a-f-G\",\"lat\":1,\"lon\":2}}",
                 "watch-one", "WATCH");
-        String deletion = marker.replace("type='a-f-G'", "type='t-x-d-d'");
+        String unsupported = marker.replace("type='a-f-G'", "type='u-d-p'");
         GatewayCot.UnsupportedTypeException rejected = assertThrows(
-                GatewayCot.UnsupportedTypeException.class, () -> GatewayCot.validate(deletion));
-        assertTrue(rejected.getMessage().contains("t-x-d-d"));
+                GatewayCot.UnsupportedTypeException.class, () -> GatewayCot.validate(unsupported));
+        assertTrue(rejected.getMessage().contains("u-d-p"));
         IllegalArgumentException malformed = assertThrows(IllegalArgumentException.class,
-                () -> GatewayCot.validate(deletion.replace("uid='point-id'", "uid=''")));
+                () -> GatewayCot.validate(unsupported.replace("uid='point-id'", "uid=''")));
         assertFalse(malformed instanceof GatewayCot.UnsupportedTypeException);
         IllegalArgumentException unowned = assertThrows(IllegalArgumentException.class,
                 () -> GatewayCot.validatePeer(marker, "watch-two"));
         assertFalse(unowned instanceof GatewayCot.UnsupportedTypeException);
         GatewayCot.validatePeer(marker, "watch-one");
+    }
+
+    @Test public void deletionRequiresOneExplicitTargetAndCannotUseGenericDispatchValidation() {
+        String cot = GatewayCot.deletionCot(new GatewayCot.Deletion(
+                "delete-event", "point-id", 1797277945585L));
+        GatewayCot.validate(cot);
+        GatewayCot.Deletion deletion = GatewayCot.readDeletion(cot);
+        assertEquals("point-id", deletion.targetUid);
+        assertEquals(1797277945585L, deletion.time);
+        assertThrows(IllegalArgumentException.class, () -> GatewayCot.validatePeer(cot, "watch"));
+        assertThrows(IllegalArgumentException.class, () -> GatewayCot.validateDitto(cot));
+        assertThrows(IllegalArgumentException.class, () -> GatewayCot.readDeletion(
+                cot.replace("<__forcedelete/>", "")));
+        assertThrows(IllegalArgumentException.class, () -> GatewayCot.readDeletion(
+                cot.replace("<__forcedelete/>", "<link uid='other'/><__forcedelete/>")));
+        assertThrows(IllegalArgumentException.class, () -> GatewayCot.readDeletion(
+                cot.replace("uid='delete-event'", "uid='point-id'")));
+        String withUnrelatedDetails = cot.replace("<__forcedelete/>",
+                "<__forcedelete/><emergency type='911'>Unrelated</emergency>");
+        assertFalse(GatewayCot.deletionCot(GatewayCot.readDeletion(withUnrelatedDetails))
+                .contains("<emergency"));
     }
 }

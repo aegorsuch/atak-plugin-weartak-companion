@@ -8,6 +8,7 @@ import com.atakmap.android.maps.MapEvent;
 import com.atakmap.android.maps.MapEventDispatcher;
 import com.atakmap.android.maps.MapItem;
 import com.atakmap.android.maps.MapView;
+import com.atakmap.android.maps.Marker;
 import com.atakmap.android.maps.PointMapItem;
 import com.atakmap.coremap.cot.event.CotEvent;
 import java.util.ArrayList;
@@ -19,6 +20,8 @@ import java.util.function.Consumer;
 
 /** Single ATAK map subscription. Watch-owned UIDs are never exported from ATAK back to BLE. */
 final class GatewayMapBridge {
+    static final String IMPORT_REVISION = "weartak.gatewayPointRevision";
+    static final String IMPORT_TIMING = "weartak.gatewayPointTiming";
     private static final int LIMIT = 128;
     private final MapView map;
     private final BiConsumer<String, String> publish;
@@ -26,6 +29,8 @@ final class GatewayMapBridge {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<PointMapItem, Boolean> observed = new LinkedHashMap<>();
     private final GatewayOrigins origins;
+    private final GatewayPointLedger points;
+    private final SharedPreferences preferences;
     private final Map<String, PointMapItem> pending = new LinkedHashMap<>();
     private boolean running;
     private boolean flushScheduled;
@@ -41,7 +46,14 @@ final class GatewayMapBridge {
     GatewayMapBridge(MapView map, BiConsumer<String, String> publish,
                      Consumer<String> error, SharedPreferences originPreferences) {
         this.map = map; this.publish = publish; this.error = error;
+        preferences = originPreferences;
         origins = new GatewayOrigins(originPreferences);
+        points = new GatewayPointLedger(preferences == null ? "{}"
+                : preferences.getString("points_v1", "{}"));
+        for (Map.Entry<String, String> entry : points.deletions().entrySet()) {
+            if (!entry.getKey().equals(GatewayCot.readDeletion(entry.getValue()).targetUid))
+                throw new IllegalStateException("Gateway deletion ledger target mismatch");
+        }
     }
     synchronized void start() {
         running = true;
@@ -60,7 +72,8 @@ final class GatewayMapBridge {
         flushScheduled = false;
     }
     static boolean supportedType(String type) {
-        return GatewayCot.supportedType(type) && !GatewayCot.isChatType(type);
+        return GatewayCot.supportedType(type) && !GatewayCot.isChatType(type)
+                && !GatewayCot.isDeletionType(type);
     }
     static CotEvent validate(String xml) {
         CotEvent event = GatewayCot.validate(xml);
@@ -80,8 +93,71 @@ final class GatewayMapBridge {
         }
     }
     synchronized boolean hasOrigin(String uid) { return origins.contains(uid); }
-    synchronized boolean allowsPhoneEvent(String uid) { return origins.allowsPhoneEvent(uid); }
+    synchronized boolean allowsPhoneEvent(String uid) {
+        return !points.deleted(uid) && origins.allowsPhoneEvent(uid);
+    }
     synchronized void forgetPeer(String address) { origins.forgetPeer(address); }
+    synchronized boolean isDeleted(String uid) { return points.deleted(uid); }
+    synchronized Map<String, String> deletions() { return points.deletions(); }
+    synchronized String deletion(String uid) {
+        String xml = points.deletion(uid);
+        return xml == null ? null : GatewayCot.deletionCot(GatewayCot.readDeletion(xml));
+    }
+
+    synchronized String beginPointImport(CotEvent event, String owner, String address) {
+        String uid = event.getUID();
+        if (!points.contains(uid) && map.getRootGroup().deepFindUID(uid) != null
+                && !origins.ownedBy(uid, address))
+            throw new IllegalArgumentException("Point UID already exists without Gateway ownership");
+        origin(uid, address);
+        String revision = points.begin(uid, owner, event.getTime().getMilliseconds());
+        if (revision != null) savePoints();
+        return revision;
+    }
+
+    synchronized void deletePoint(GatewayCot.Deletion deletion, String owner, String xml) {
+        if (deletion.time > System.currentTimeMillis() + 300000L)
+            throw new GatewayPointLedger.RejectedDeletion("Point deletion time is in the future");
+        MapItem item = map.getRootGroup().deepFindUID(deletion.targetUid);
+        String fingerprint = item == null ? null : pointFingerprint(item);
+        if (item != null && fingerprint == null)
+            throw new GatewayPointLedger.RejectedDeletion("Deletion target is not an eligible Gateway point");
+        points.delete(deletion.targetUid, owner, deletion.time, fingerprint, xml);
+        savePoints();
+        pending.remove(deletion.targetUid);
+        if (item != null && !item.removeFromGroup())
+            throw new IllegalStateException("Gateway point could not be removed locally");
+    }
+
+    private void savePoints() {
+        if (preferences != null && !preferences.edit().putString("points_v1", points.save()).commit())
+            throw new IllegalStateException("Could not persist Gateway point ownership/deletion");
+    }
+
+    private String pointFingerprint(MapItem item) {
+        if (!(item instanceof Marker) || item == map.getSelfMarker()
+                || (map.getSelfMarker() != null && item.getUID().equals(map.getSelfMarker().getUID()))
+                || !GatewayCot.isPointType(item.getType())
+                || item.hasMetaValue("emergency") || item.hasMetaValue("nevercot")) return null;
+        CotEvent event = CotEventFactory.createCotEvent(item);
+        if (event == null || event.getCotPoint() == null || event.findDetail("emergency") != null)
+            return null;
+        String fingerprint = event.getType() + "|" + event.getHow() + "|" + event.getCotPoint()
+                + "|" + (event.getDetail() == null ? "" : event.getDetail().toString())
+                + "|" + item.getMetaString(ReceivedCotTiming.META, "");
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(fingerprint.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder(64);
+            for (byte value : digest) {
+                result.append(Character.forDigit((value >> 4) & 15, 16))
+                        .append(Character.forDigit(value & 15, 16));
+            }
+            return result.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
     private void observe(MapItem item) {
         if (!(item instanceof PointMapItem) || observed.containsKey(item)) return;
         PointMapItem p = (PointMapItem) item;
@@ -100,7 +176,34 @@ final class GatewayMapBridge {
         if (MapEvent.ITEM_REMOVED.equals(event.getType())) {
             if (item instanceof PointMapItem) detach((PointMapItem) item);
             if (item != null) pending.remove(item.getUID());
-            return; // No destructive deletion protocol.
+            return; // Local ATAK removals never become network deletion messages.
+        }
+        if (MapEvent.ITEM_IMPORTED.equals(event.getType()) && item != null
+                && points.contains(item.getUID())) {
+            try {
+                String revision = event.getExtras() == null ? null
+                        : event.getExtras().getString(IMPORT_REVISION);
+                if (points.matchesRevision(item.getUID(), revision)) {
+                    if (points.deleted(item.getUID())) {
+                        if (!points.unchanged(item.getUID(), pointFingerprint(item)))
+                            error.accept("Late Gateway point import differs from deleted revision");
+                        else if (!item.removeFromGroup())
+                            error.accept("Late deleted Gateway point could not be removed");
+                        return;
+                    }
+                    String timing = event.getExtras().getString(IMPORT_TIMING);
+                    if (timing == null)
+                        throw new IllegalStateException("Gateway point source timing missing");
+                    item.setMetaString(ReceivedCotTiming.META, timing);
+                    points.imported(item.getUID(), revision, pointFingerprint(item));
+                } else {
+                    points.observe(item.getUID(), pointFingerprint(item));
+                }
+                savePoints();
+            } catch (RuntimeException e) {
+                points.invalidate(item.getUID());
+                error.accept("Gateway point import tracking failed: " + e.getMessage());
+            }
         }
         observe(item); changed(item);
     }
@@ -122,7 +225,8 @@ final class GatewayMapBridge {
     }
     private boolean eligible(MapItem item) {
         return item instanceof PointMapItem && supportedType(item.getType())
-                && !origins.contains(item.getUID()) && !item.hasMetaValue("nevercot");
+                && !origins.contains(item.getUID()) && !points.deleted(item.getUID())
+                && !item.hasMetaValue("nevercot");
     }
     private void scheduleFlush() {
         if (!running || flushScheduled || (pending.isEmpty() && deferred == 0)) return;

@@ -51,6 +51,8 @@ field_report_regressions:
         "$main/LegacyPliCot.java" "$main/WatchSelfStatus.java" \
         "$main/SelfStatusRemarks.java" "$main/SelfPliAugmenter.java" \
         "$main/PhoneMarkerRelay.java" "$main/PhoneUserRelay.java" \
+        "$main/GatewayPointLedger.java" "$tests/GatewayPointLedgerTest.java" \
+        "$main/GatewayFanout.java" "$tests/GatewayFanoutTest.java" \
         "$main/PhoneRouteNavigationRelay.java" \
         "$main/RouteNavigationControl.java" "$main/RouteNavigationCot.java" \
         "$main/RouteNavigationTransport.java" "$main/GarminRouteNavigationTransport.java" \
@@ -91,6 +93,8 @@ field_report_regressions:
         com.weartak.atak.weartak_companion.plugin.WatchSelfStatusTest \
         com.weartak.atak.weartak_companion.plugin.SelfPliAugmenterTest \
         com.weartak.atak.weartak_companion.plugin.PhoneMarkerRelayTest \
+        com.weartak.atak.weartak_companion.plugin.GatewayPointLedgerTest \
+        com.weartak.atak.weartak_companion.plugin.GatewayFanoutTest \
         com.weartak.atak.weartak_companion.plugin.PhoneRouteNavigationRelayTest \
         com.weartak.atak.weartak_companion.plugin.RouteNavigationControlTest \
         com.weartak.atak.weartak_companion.plugin.RouteNavigationCotTest \

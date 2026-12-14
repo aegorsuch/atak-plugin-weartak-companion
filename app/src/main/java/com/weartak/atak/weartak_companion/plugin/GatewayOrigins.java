@@ -47,6 +47,7 @@ final class GatewayOrigins {
         }
     }
     boolean contains(String uid) { return owners.containsKey(uid); }
+    boolean ownedBy(String uid, String peer) { return peer.equals(owners.get(uid)); }
     boolean allowsPhoneEvent(String uid) { return !contains(uid); }
     void forgetPeer(String peer) {
         boolean changed = false;
