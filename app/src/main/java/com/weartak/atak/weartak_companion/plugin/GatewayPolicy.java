@@ -40,7 +40,31 @@ final class GatewayPolicy {
             String session = env.optString("session");
             if (!session.matches("[a-zA-Z0-9-]{1,64}")) return false;
             if ("gateway_hello".equals(type)) {
-                return env.length() == 3 && env.optInt("version") == 1;
+                return env.optInt("version") == 1 && (env.length() == 3
+                        || (env.length() == 4 && env.optInt("gatewayBloodhoundVersion") == 1));
+            }
+            if ("gateway_bloodhound_state".equals(type)) {
+                return env.length() == 4 && env.optInt("version") == 1
+                        && env.optJSONObject("payload") != null
+                        && json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 4096;
+            }
+            if ("gateway_bloodhound_result".equals(type)) {
+                return (env.length() == 6 || (env.length() == 7 && env.has("error")))
+                        && env.optInt("version") == 1 && env.opt("ok") instanceof Boolean
+                        && env.optLong("revision", -1) >= 0
+                        && env.optString("commandId").matches(
+                                "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+                        && json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 4096;
+            }
+            if (PhoneRouteCatalog.TYPE.equals(type)) {
+                JSONObject payload = env.optJSONObject("payload");
+                return env.length() == 3 && payload != null && payload.length() == 3
+                        && payload.optInt("routeVersion") == 1
+                        && payload.optLong("sequence", -1) >= 0
+                        && payload.optJSONArray("routes") != null
+                        && payload.optJSONArray("routes").length() <= GarminRouteProtocol.MAX_ROUTES
+                        && json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                        <= PhoneRouteCatalog.MAX_BYTES;
             }
             return "gateway_cot".equals(type) && env.length() == 3
                     && !env.optString("cot").isEmpty()

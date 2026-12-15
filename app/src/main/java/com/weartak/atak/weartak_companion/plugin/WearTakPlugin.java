@@ -232,6 +232,7 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     private volatile BloodhoundBridge bloodhoundBridge;
     private final PhoneMarkerRelay phoneMarkerPolicy = new PhoneMarkerRelay();
     private PhoneMarkerMapRelay phoneMarkerRelay;
+    private PhoneRouteCatalogRelay phoneRoutes;
     private PhoneRouteNavigationBridge phoneRouteNavigation;
     private GarminRouteNavigationTransport garminRouteNavigationTransport;
     private PhoneUserMapRelay phoneUserRelay;
@@ -730,6 +731,7 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
                     if (!connected && selfPli != null) selfPli.clear("watch disconnected");
                     if (!connected && bleCotBridge != null) bleCotBridge.discardPendingCot();
                     if (!connected && phoneUserRelay != null) phoneUserRelay.disconnected();
+                    if (!connected && phoneRoutes != null) phoneRoutes.disconnected("single");
                     if (systemBondedConnection != null)
                         systemBondedConnection.onConnectionChanged(connected, refreshing);
                     BloodhoundBridge bridge = bloodhoundBridge;
@@ -852,6 +854,16 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
                             || "settings_request".equals(diagnosticType)
                             || "settings_changed".equals(diagnosticType)) {
                         if ("watch_info".equals(diagnosticType)) {
+                            if (phoneRoutes != null) {
+                                JSONObject routeCapabilities = pointEnvelope.optJSONObject("payload");
+                                String routeSession = routeCapabilities == null ? ""
+                                        : routeCapabilities.optString("phoneRouteSession", "");
+                                if (routeCapabilities != null
+                                        && routeCapabilities.optInt("phoneRouteVersion", 0) == 1
+                                        && routeSession.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
+                                    phoneRoutes.ready("single", incomingOwner, incomingSession, routeSession);
+                                else phoneRoutes.disconnected("single");
+                            }
                             boolean previouslySupported = watchDittoPdlSupported;
                             watchDittoPdlSupported = WatchDittoPdlProtocol.supported(pointEnvelope);
                             if (watchDittoPdlStatus != null && !watchDittoPdl.pending()) {
@@ -2616,10 +2628,14 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
         phoneUserRelay.start(MapView.getMapView());
         if (!setupPurpose && !gatewayPurpose) {
             phoneRouteNavigation = new PhoneRouteNavigationBridge(bleClient);
+            phoneRoutes = new PhoneRouteCatalogRelay(MapView.getMapView());
+            phoneRoutes.start();
         }
     }
 
     private void unregisterMapItemListener() {
+        if (phoneRoutes != null) phoneRoutes.stop();
+        phoneRoutes = null;
         if (phoneRouteNavigation != null) phoneRouteNavigation.close();
         phoneRouteNavigation = null;
         garminRouteNavigationTransport = null;
