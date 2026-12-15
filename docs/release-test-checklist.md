@@ -98,12 +98,25 @@ features, leave it unchecked and record **N/A** with the reason in the results.
 - [ ] **Garmin routes (compatible watch app):** add, rename, edit, and remove an
   ATAK route; verify ordered vertices and watch refresh. Route-vertex tracking
   stays local to the watch; it does not start native ATAK Bloodhound.
+- [ ] **Wear OS phone routes:** with compatible single-bond and Gateway watches,
+  verify existing routes appear on connection; create, rename, edit, and remove
+  routes and check names and vertex order. Connect multiple Gateway watches,
+  add a late joiner, and reconnect one while another receives edits. Invalid or
+  oversized catalogs must report an error and retain the prior watch catalog.
+  Standalone watch routes and TAK-network routes must not be deleted by mirror
+  replacement. Check older watches remain unaffected.
 - [ ] **Multiwatch Gateway (compatible Wear OS builds):** connect multiple
   watches, relay supported traffic, disconnect/reconnect one, and switch purpose.
   Gateway stays in BLE mode, does not provision settings, and leaves each watch's
   configuration unchanged. Receive direct and All Chat Rooms messages while
   Gateway is active: chat must not produce an unsupported-alert warning, and
   genuine emergency alerts/cancellations must still relay.
+- [ ] **Gateway Bloodhound (compatible watches):** start, replace, update, and
+  stop the native ATAK target from phone and watches. Verify every connected
+  watch and a late joiner see the same confirmed state. Race commands from two
+  watches, disconnect one during a command, and reconnect; stale commands or
+  results must not affect a newer target. A slow peer must not block others.
+  Missing native state must report failure, not publish a false inactive state.
 - [ ] **Gateway point deletion:** create/update a point from a Gateway watch, then
   delete it. Its unchanged ATAK copy and other connected Gateway watch copies are
   removed without disconnecting. A separate ATAK device on the test TAK server

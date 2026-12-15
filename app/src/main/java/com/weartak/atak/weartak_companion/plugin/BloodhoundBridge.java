@@ -34,6 +34,7 @@ final class BloodhoundBridge implements BloodhoundSync.Port {
     private final MapView mapView;
     private final Transport transport;
     private final boolean garminTransport;
+    private final java.util.function.BiConsumer<String, Boolean> nativeStateChanged;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BloodhoundSync sync = new BloodhoundSync(this);
     private final Map<MapItem, Boolean> observed = new HashMap<>();
@@ -59,9 +60,15 @@ final class BloodhoundBridge implements BloodhoundSync.Port {
     }
 
     BloodhoundBridge(MapView mapView, Transport transport, boolean garminTransport) {
+        this(mapView, transport, garminTransport, null);
+    }
+
+    BloodhoundBridge(MapView mapView, Transport transport, boolean garminTransport,
+            java.util.function.BiConsumer<String, Boolean> nativeStateChanged) {
         this.mapView = mapView;
         this.transport = transport;
         this.garminTransport = garminTransport;
+        this.nativeStateChanged = nativeStateChanged;
         MapEventDispatcher dispatcher = mapView.getMapEventDispatcher();
         dispatcher.addMapEventListenerToBase(MapEvent.ITEM_ADDED, events);
         dispatcher.addMapEventListenerToBase(MapEvent.ITEM_REMOVED, events);
@@ -198,6 +205,11 @@ final class BloodhoundBridge implements BloodhoundSync.Port {
 
     private void trackingChanged(MapItem item, boolean tracking) {
         if (closed || !connected()) return;
+        if (nativeStateChanged != null) {
+            String uid = item.getUID();
+            main.post(() -> nativeStateChanged.accept(uid, tracking));
+            return;
+        }
         // Capture the edge before posting: native replacement removes then recreates links.
         long generation = connectionGeneration;
         JSONObject target = new JSONObject();
@@ -240,6 +252,11 @@ final class BloodhoundBridge implements BloodhoundSync.Port {
     private void publishUpdate(MapItem item) {
         if (closed || !connected()
                 || !item.getMetaBoolean(HOUNDING, false)) return;
+        if (nativeStateChanged != null) {
+            String uid = item.getUID();
+            main.post(() -> nativeStateChanged.accept(uid, true));
+            return;
+        }
         long generation = connectionGeneration;
         try {
             JSONObject p = snapshot((PointMapItem) item);
@@ -350,6 +367,7 @@ final class BloodhoundBridge implements BloodhoundSync.Port {
         if (!(mapView.getContext() instanceof MapActivity)) {
             throw new IllegalStateException("ATAK map activity unavailable");
         }
+
         Object component = ((MapActivity) mapView.getContext())
                 .getMapComponent(BloodHoundMapComponent.class);
         if (component == null) throw new IllegalStateException("Native Bloodhound unavailable");
@@ -361,6 +379,15 @@ final class BloodhoundBridge implements BloodhoundSync.Port {
             throw new IllegalStateException("Unsupported native Bloodhound SDK");
         }
         return (BloodHoundTool) value;
+    }
+
+    JSONObject nativeSnapshot() throws Exception {
+        BloodHoundTool tool = nativeTool();
+        if (!Boolean.TRUE.equals(tool.getRunning())) return null;
+        PointMapItem item = tool.getEndItem();
+        if (item == null || !item.getMetaBoolean(HOUNDING, false))
+            throw new IllegalStateException("Native Bloodhound target unavailable");
+        return snapshot(item);
     }
 
     @Override public void failure(String message) {

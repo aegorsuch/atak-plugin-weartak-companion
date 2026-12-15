@@ -55,10 +55,11 @@ field_report_regressions:
         "$main/GatewayFanout.java" "$tests/GatewayFanoutTest.java" \
         "$main/GatewayNegotiation.java" "$tests/GatewayNegotiationTest.java" \
         "$main/GatewayPolicy.java" "$tests/GatewayPolicyTest.java" \
+        "$main/GatewayBloodhound.java" "$tests/GatewayBloodhoundTest.java" \
         "$main/PhoneRouteNavigationRelay.java" \
         "$main/RouteNavigationControl.java" "$main/RouteNavigationCot.java" \
         "$main/RouteNavigationTransport.java" "$main/GarminRouteNavigationTransport.java" \
-        "$main/GarminRouteProtocol.java" "$main/GarminRouteForwarder.java" \
+        "$main/GarminRouteProtocol.java" "$main/GarminRouteForwarder.java" "$main/PhoneRouteCatalog.java" \
         "$main/SourceCotTiming.java" \
         "$main/GarminEntityAdapter.java" "$main/GarminEntityForwarder.java" \
         "$main/ConnectionModeController.java" \
@@ -73,7 +74,7 @@ field_report_regressions:
         "$tests/PhoneRouteNavigationRelayTest.java" \
         "$tests/RouteNavigationControlTest.java" "$tests/RouteNavigationCotTest.java" \
         "$tests/GarminRouteNavigationTransportTest.java" \
-        "$tests/GarminRouteProtocolTest.java" "$tests/GarminRouteForwarderTest.java" \
+        "$tests/GarminRouteProtocolTest.java" "$tests/GarminRouteForwarderTest.java" "$tests/PhoneRouteCatalogTest.java" \
         "$tests/SourceCotTimingTest.java" \
         "$tests/GarminEntityAdapterTest.java" "$tests/GarminEntityForwarderTest.java"
       java -cp '.regression-classes:.regression-libs/*' org.junit.runner.JUnitCore \
@@ -98,6 +99,8 @@ field_report_regressions:
         com.weartak.atak.weartak_companion.plugin.GatewayPointLedgerTest \
         com.weartak.atak.weartak_companion.plugin.GatewayFanoutTest \
         com.weartak.atak.weartak_companion.plugin.GatewayNegotiationTest \
+        com.weartak.atak.weartak_companion.plugin.GatewayBloodhoundTest \
+        com.weartak.atak.weartak_companion.plugin.PhoneRouteCatalogTest \
         com.weartak.atak.weartak_companion.plugin.GatewayPolicyTest \
         com.weartak.atak.weartak_companion.plugin.PhoneRouteNavigationRelayTest \
         com.weartak.atak.weartak_companion.plugin.RouteNavigationControlTest \

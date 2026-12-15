@@ -36,6 +36,20 @@ public class GatewayPolicyTest {
                 "{\"msg_type\":\"gateway_cot\",\"session\":\"token-1\",\"cot\":\"<event/>\"}"));
         assertFalse(GatewayPolicy.allowedOutput(
                 "{\"msg_type\":\"gateway_cot\",\"session\":\"\",\"cot\":\"<event/>\"}"));
+        assertTrue(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"phone_routes_snapshot\",\"session\":\"token-1\",\"payload\":{\"routeVersion\":1,\"sequence\":0,\"routes\":[]}}"));
+        assertFalse(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"phone_routes_snapshot\",\"session\":\"\",\"payload\":{}}"));
+        assertFalse(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"phone_routes_snapshot\",\"session\":\"token-1\",\"payload\":{},\"settings\":{}}"));
+        assertTrue(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"gateway_hello\",\"version\":1,\"session\":\"token-1\",\"gatewayBloodhoundVersion\":1}"));
+        assertTrue(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"gateway_bloodhound_state\",\"version\":1,\"session\":\"token-1\",\"payload\":{}}"));
+        assertFalse(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"gateway_bloodhound_state\",\"version\":1,\"session\":\"token-1\",\"payload\":{},\"settings\":{}}"));
+        assertTrue(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"gateway_bloodhound_result\",\"version\":1,\"session\":\"token-1\",\"commandId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"revision\":1,\"ok\":true}"));
     }
 
     @Test public void advertisementsNeverAutomaticallyAdmitNewPeers() {

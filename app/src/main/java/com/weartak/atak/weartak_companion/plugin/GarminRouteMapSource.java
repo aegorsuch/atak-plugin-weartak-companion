@@ -30,6 +30,8 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
     private Consumer<GarminRouteProtocol.Route> changed;
     private Consumer<String> removed;
     private Consumer<String> rejected;
+    private Runnable refreshed;
+    private boolean observeRefreshEvents;
     private final GarminRouteSourceCache<MapItem> sourceCache = new GarminRouteSourceCache<>();
     private final MapEventDispatcher.MapEventDispatchListener events = this::onEvent;
     private final MapItem.OnMetadataChangedListener metadata = (item, key) -> refresh();
@@ -39,6 +41,9 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
 
     GarminRouteMapSource(MapView map) { this.map = map; }
 
+    void setRefreshed(Runnable refreshed) { this.refreshed = refreshed; }
+    void setObserveRefreshEvents(boolean enabled) { observeRefreshEvents = enabled; }
+
     @Override public synchronized void subscribe(Consumer<GarminRouteProtocol.Route> changed,
             Consumer<String> removed, Consumer<String> rejected) {
         if (this.changed != null) return;
@@ -46,8 +51,8 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
         this.removed = removed;
         this.rejected = rejected;
         MapEventDispatcher dispatcher = map.getMapEventDispatcher();
-        for (String event : new String[]{MapEvent.ITEM_ADDED, MapEvent.ITEM_IMPORTED,
-                MapEvent.ITEM_REMOVED}) dispatcher.addMapEventListenerToBase(event, events);
+        for (String event : eventTypes())
+            dispatcher.addMapEventListenerToBase(event, events);
         for (MapItem item : map.getRootGroup().getItemsRecursive()) observe(item);
         refresh();
     }
@@ -55,8 +60,8 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
     @Override public synchronized void unsubscribe() {
         if (changed == null) return;
         MapEventDispatcher dispatcher = map.getMapEventDispatcher();
-        for (String event : new String[]{MapEvent.ITEM_ADDED, MapEvent.ITEM_IMPORTED,
-                MapEvent.ITEM_REMOVED}) dispatcher.removeMapEventListenerFromBase(event, events);
+        for (String event : eventTypes())
+            dispatcher.removeMapEventListenerFromBase(event, events);
         for (MapItem item : new ArrayList<>(observed)) unobserve(item);
         changed = null;
         removed = null;
@@ -67,6 +72,29 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
 
     @Override public synchronized List<GarminRouteProtocol.Route> snapshot() {
         return scan();
+    }
+
+    synchronized List<GarminRouteProtocol.Route> snapshotStrict() {
+        if (map == null || map.getRootGroup() == null)
+            throw new IllegalStateException("ATAK map unavailable");
+        List<GarminRouteProtocol.Route> result = new ArrayList<>();
+        Set<String> keys = new HashSet<>();
+        for (MapItem item : map.getRootGroup().getItemsRecursive()) {
+            if (item == null || item.getType() == null || !item.getType().startsWith("b-m-r")) continue;
+            GarminRouteProtocol.Route route = normalize(item);
+            if (!keys.add(route.key())) throw new IllegalArgumentException("Duplicate route identity");
+            result.add(route);
+            if (result.size() > GarminRouteProtocol.MAX_ROUTES)
+                throw new IllegalArgumentException("Route catalog exceeds 8 routes");
+        }
+        return result;
+    }
+
+    private String[] eventTypes() {
+        return observeRefreshEvents
+                ? new String[]{MapEvent.ITEM_ADDED, MapEvent.ITEM_IMPORTED, MapEvent.ITEM_REFRESH,
+                        MapEvent.ITEM_PERSIST, MapEvent.ITEM_REMOVED}
+                : new String[]{MapEvent.ITEM_ADDED, MapEvent.ITEM_IMPORTED, MapEvent.ITEM_REMOVED};
     }
 
     private void onEvent(MapEvent event) {
@@ -112,6 +140,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
         }
         routes.clear();
         routes.putAll(next);
+        if (refreshed != null) refreshed.run();
     }
 
     private List<GarminRouteProtocol.Route> scan() {
@@ -121,24 +150,26 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
             if (item == null || item.getType() == null || !item.getType().startsWith("b-m-r")) continue;
             items.add(item);
         }
-        return sourceCache.scan(items, item -> {
-            CotEvent event = CotEventFactory.createCotEvent(item);
-            if (event == null) throw new IllegalArgumentException("Route cannot be exported");
-            StringBuilder xml = new StringBuilder();
-            event.buildXml(xml);
-            Map<String, String> metadata = new HashMap<>();
-            put(metadata, "serverId", first(item.getMetaString("serverId", ""),
-                    item.getMetaString("serverUID", ""), item.getMetaString("serverUid", "")));
-            put(metadata, "uid", item.getUID());
-            put(metadata, "name", first(item.getMetaString("routeName", ""),
-                    item.getMetaString("title", ""), item.getMetaString("callsign", "")));
-            put(metadata, "missionName", item.getMetaString("missionName", ""));
-            put(metadata, "senderUid", item.getMetaString("senderUid", ""));
-            return GarminRouteProtocol.fromCotXml(xml.toString(), metadata, item.getUID());
-        }, message -> {
+        return sourceCache.scan(items, this::normalize, message -> {
             if (rejected != null) rejected.accept(message);
             LogX.w("WTK/GarminRoute", "Omitting an invalid ATAK route");
         });
+    }
+
+    private GarminRouteProtocol.Route normalize(MapItem item) {
+        CotEvent event = CotEventFactory.createCotEvent(item);
+        if (event == null) throw new IllegalArgumentException("Route cannot be exported");
+        StringBuilder xml = new StringBuilder();
+        event.buildXml(xml);
+        Map<String, String> metadata = new HashMap<>();
+        put(metadata, "serverId", first(item.getMetaString("serverId", ""),
+                item.getMetaString("serverUID", ""), item.getMetaString("serverUid", "")));
+        put(metadata, "uid", item.getUID());
+        put(metadata, "name", first(item.getMetaString("routeName", ""),
+                item.getMetaString("title", ""), item.getMetaString("callsign", "")));
+        put(metadata, "missionName", item.getMetaString("missionName", ""));
+        put(metadata, "senderUid", item.getMetaString("senderUid", ""));
+        return GarminRouteProtocol.fromCotXml(xml.toString(), metadata, item.getUID());
     }
 
     private static String first(String... values) {
