@@ -120,7 +120,6 @@ field_report_regressions:
       - field-report-regressions.log
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_COMMIT_BRANCH == "aegorsuch-weartak-441-route-bloodhound" && $CI_PIPELINE_SOURCE == "push"'
 
 release_build_and_sign:
   stage: build
@@ -168,7 +167,6 @@ release_build_and_sign:
     variants: "civ"
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
-    - if: '$CI_COMMIT_BRANCH == "aegorsuch-weartak-441-route-bloodhound" && $CI_PIPELINE_SOURCE == "push"'
 
 publish_github_personal_rolling_release:
   stage: .post
