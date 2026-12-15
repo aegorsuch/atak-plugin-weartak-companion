@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -195,11 +196,12 @@ final class MultiwatchGateway {
                 peer.negotiated = false;
                 peer.negotiation.clear();
                 peer.protocolSession = null;
+                peer.bleSession = -1;
                 peer.fanout.clear();
                 peer.pendingDeletions.clear();
                 peer.received.clear();
                 if (peer.negotiationTimeout != null) main.removeCallbacks(peer.negotiationTimeout);
-            } else peer.status = "Negotiating…";
+            } else peer.status = "Waiting for watch startup…";
             render();
         }));
         client.setJsonListener(new WearTakBleClient.JsonListener() {
@@ -207,33 +209,61 @@ final class MultiwatchGateway {
                 return policy.current(owner, peer.device.address, session) && current(peer)
                         && peer.client == client;
             }
-            @Override public void onReady() { onMain(() -> {
-                if (!valid()) return;
+            private void beginGateway(JSONObject info, long receiveSession) {
+                String handshake = java.util.UUID.randomUUID().toString();
+                if (!peer.negotiation.beginWhenWatchReady(info, handshake, receiveSession,
+                        SystemClock.elapsedRealtime())) return;
                 peer.status = "Negotiating…";
                 peer.error = null;
-                peer.pairingRecovery = null;
-                peer.negotiated = false;
-                peer.protocolSession = java.util.UUID.randomUUID().toString();
-                peer.bleSession = client.getReadySession();
-                client.setGatewayHealthSession(peer.protocolSession);
-                peer.negotiation.begin(peer.protocolSession, peer.bleSession);
-                final String handshake = peer.protocolSession;
+                peer.protocolSession = handshake;
+                client.setGatewayHealthSession(handshake);
+                if (peer.negotiationTimeout != null) main.removeCallbacks(peer.negotiationTimeout);
                 peer.negotiationTimeout = () -> {
-                    if (!valid() || peer.negotiated || !handshake.equals(peer.protocolSession)) return;
-                    if (!client.retryGatewayHandshake(peer.bleSession)) return;
+                    if (!valid() || !handshake.equals(peer.protocolSession)
+                            || !peer.negotiation.timedOut(receiveSession, SystemClock.elapsedRealtime())) return;
+                    if (!client.retryGatewayHandshake(receiveSession)) return;
                     peer.error = "Gateway handshake timed out (10s); retrying bonded watch.";
                     LogX.w(TAG, peer.error);
                     render();
                 };
-                main.postDelayed(peer.negotiationTimeout, 10000);
+                main.postDelayed(peer.negotiationTimeout, GatewayNegotiation.TIMEOUT_MS);
                 try {
                     String hello = new JSONObject().put("msg_type", "gateway_hello")
                             .put("version", 1).put("session", handshake).toString();
-                    if (!client.writeJsonLineToWatch(hello, peer.bleSession))
+                    if (!client.writeJsonLineToWatch(hello, receiveSession))
                         peer.error = "Gateway handshake could not be queued";
                 } catch (org.json.JSONException e) {
                     peer.error = "Gateway handshake failed: " + e.getMessage();
                     LogX.e(TAG, peer.error, e);
+                }
+                render();
+            }
+            @Override public void onReady() { onMain(() -> {
+                if (!valid()) return;
+                final long bleSession = client.getReadySession();
+                if (bleSession < 0) return;
+                peer.status = "Waiting for watch startup…";
+                peer.error = null;
+                peer.pairingRecovery = null;
+                peer.negotiated = false;
+                peer.protocolSession = null;
+                peer.bleSession = bleSession;
+                client.setGatewayHealthSession(null);
+                peer.negotiation.waitForWatchInfo(bleSession, SystemClock.elapsedRealtime());
+                if (peer.negotiationTimeout != null) main.removeCallbacks(peer.negotiationTimeout);
+                peer.negotiationTimeout = () -> {
+                    if (!valid() || !peer.negotiation.waitingForWatchInfo(bleSession)
+                            || !peer.negotiation.timedOut(bleSession, SystemClock.elapsedRealtime())) return;
+                    if (!client.retryGatewayHandshake(bleSession)) return;
+                    peer.error = "Watch startup timed out (10s); retrying bonded watch.";
+                    LogX.w(TAG, peer.error);
+                    render();
+                };
+                main.postDelayed(peer.negotiationTimeout, GatewayNegotiation.TIMEOUT_MS);
+                // Request again in case the initial notification preceded the CCCD callback.
+                if (!client.writeJsonLineToWatch("{\"msg_type\":\"request_watch_info\"}", bleSession)) {
+                    peer.error = "Watch startup request could not be queued";
+                    LogX.w(TAG, peer.error);
                 }
                 render();
             }); }
@@ -244,8 +274,10 @@ final class MultiwatchGateway {
                     try {
                         JSONObject env = new JSONObject(json);
                         String type = env.optString("msgType");
-                        if ("gateway_ready".equals(type)) {
-                            if (!peer.negotiation.acknowledge(env, receiveSession))
+                        if ("watch_info".equals(type)) {
+                            beginGateway(env, receiveSession);
+                        } else if ("gateway_ready".equals(type)) {
+                            if (!peer.negotiation.acknowledge(env, receiveSession, SystemClock.elapsedRealtime()))
                                 throw new IllegalArgumentException("Unsupported/stale gateway acknowledgement");
                             String uid = env.getString("uid");
                             if (uid.trim().isEmpty()) throw new IllegalArgumentException("Watch identity missing");
@@ -372,6 +404,7 @@ final class MultiwatchGateway {
         peer.negotiated = false;
         peer.negotiation.clear();
         peer.protocolSession = null;
+        peer.bleSession = -1;
         peer.fanout.clear();
         peer.pendingDeletions.clear();
         if (peer.client == null) return;

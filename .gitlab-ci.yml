@@ -53,6 +53,8 @@ field_report_regressions:
         "$main/PhoneMarkerRelay.java" "$main/PhoneUserRelay.java" \
         "$main/GatewayPointLedger.java" "$tests/GatewayPointLedgerTest.java" \
         "$main/GatewayFanout.java" "$tests/GatewayFanoutTest.java" \
+        "$main/GatewayNegotiation.java" "$tests/GatewayNegotiationTest.java" \
+        "$main/GatewayPolicy.java" "$tests/GatewayPolicyTest.java" \
         "$main/PhoneRouteNavigationRelay.java" \
         "$main/RouteNavigationControl.java" "$main/RouteNavigationCot.java" \
         "$main/RouteNavigationTransport.java" "$main/GarminRouteNavigationTransport.java" \
@@ -95,6 +97,8 @@ field_report_regressions:
         com.weartak.atak.weartak_companion.plugin.PhoneMarkerRelayTest \
         com.weartak.atak.weartak_companion.plugin.GatewayPointLedgerTest \
         com.weartak.atak.weartak_companion.plugin.GatewayFanoutTest \
+        com.weartak.atak.weartak_companion.plugin.GatewayNegotiationTest \
+        com.weartak.atak.weartak_companion.plugin.GatewayPolicyTest \
         com.weartak.atak.weartak_companion.plugin.PhoneRouteNavigationRelayTest \
         com.weartak.atak.weartak_companion.plugin.RouteNavigationControlTest \
         com.weartak.atak.weartak_companion.plugin.RouteNavigationCotTest \
