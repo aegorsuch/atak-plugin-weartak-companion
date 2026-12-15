@@ -9,7 +9,7 @@ public class GatewayPolicyTest {
         assertNotEquals(GatewayPolicy.pairingPreferences("a"), GatewayPolicy.pairingPreferences("b"));
         assertNotEquals(GatewayPolicy.retryPreferences("a"), GatewayPolicy.retryPreferences("b"));
         assertNotEquals("wtk_pairing", GatewayPolicy.pairingPreferences("a"));
-        assertNotEquals(AutoReconnectPreference.NAME, GatewayPolicy.retryPreferences("a"));
+        assertNotEquals("wtk_traditional_reconnect_v1", GatewayPolicy.retryPreferences("a"));
         assertNotEquals(GatewayPolicy.pairingPreferences("a"), GatewayPolicy.retryPreferences("a"));
     }
     @Test public void manualAdmissionIsCappedAndDeduplicated() {
@@ -63,8 +63,8 @@ public class GatewayPolicyTest {
         assertTrue(policy.current(newOwner, "a", newSession));
     }
 
-    @Test public void onlyExactTransportHandshakeCanLeavePhone() {
-        assertFalse(GatewayPolicy.allowedOutput("{\"msg_type\":\"request_watch_info\"}"));
+    @Test public void onlyExactStartupAndGatewayTransportMessagesCanLeavePhone() {
+        assertTrue(GatewayPolicy.allowedOutput("{\"msg_type\":\"request_watch_info\"}"));
         for (String type : new String[]{"settings_request", "settings_set", "chat_received",
                 "request_settings", "set_settings", "hello", "gateway_mode", "relay_status",
                 "entity_sync", "emergency", "marker", "bloodhound", "marker_delete_ack"}) {
@@ -72,6 +72,10 @@ public class GatewayPolicyTest {
         }
         assertFalse(GatewayPolicy.allowedOutput(
                 "{\"msg_type\":\"request_watch_info\",\"payload\":{\"settings\":true}}"));
+        assertFalse(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"request_watch_info\",\"session\":\"extra\"}"));
+        assertFalse(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"request_watch_info\",\"settings\":{}}"));
         assertFalse(GatewayPolicy.allowedOutput("{\"msgType\":\"request_watch_info\"}"));
         assertFalse(GatewayPolicy.allowedOutput("bad JSON"));
     }

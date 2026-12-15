@@ -36,6 +36,7 @@ final class GatewayPolicy {
         try {
             JSONObject env = new JSONObject(json);
             String type = env.optString("msg_type");
+            if ("request_watch_info".equals(type)) return env.length() == 1;
             String session = env.optString("session");
             if (!session.matches("[a-zA-Z0-9-]{1,64}")) return false;
             if ("gateway_hello".equals(type)) {
