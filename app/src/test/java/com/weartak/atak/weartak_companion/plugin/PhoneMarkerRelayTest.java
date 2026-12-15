@@ -9,7 +9,49 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class PhoneMarkerRelayTest {
-    @Test public void incomingDeletionUsesOnlyLocalRemovalAndCannotDispatchEchoOrNetworkDelete() throws Exception {
+    @Test public void authorizedSingleBondDeletionRemovesLocalCopyThenDispatchesNetworkDeletion() {
+        PhoneMarkerRelay relay = new PhoneMarkerRelay();
+        relay.watchImportStarted("phone", 0, "shared-revision", 7);
+        relay.watchImported(marker("watch"));
+        List<String> operations = new ArrayList<>();
+        assertTrue(relay.applyDeletion(marker("watch"), "shared-revision", 7, () -> {
+            operations.add("local");
+            return true;
+        }, () -> operations.add("network")));
+        assertEquals(java.util.Arrays.asList("local", "network"), operations);
+        assertFalse(relay.applyDeletion(marker("watch"), "shared-revision", 7,
+                () -> { fail("Already removed"); return true; },
+                () -> fail("Duplicate must not dispatch")));
+    }
+
+    @Test public void changedUnknownAndEndedSessionDeletionsCannotDispatchToNetwork() {
+        PhoneMarkerRelay relay = new PhoneMarkerRelay();
+        relay.watchImportStarted("phone", 0, "shared-revision", 7);
+        relay.watchImported(marker("watch"));
+        PhoneMarkerRelay.LocalRemoval forbidden = () -> { fail("Must not remove"); return true; };
+        Runnable network = () -> fail("Must not dispatch");
+        assertFalse(relay.applyDeletion(marker("edited"), "shared-revision", 7, forbidden, network));
+        assertFalse(relay.applyDeletion(marker("watch"), "wrong-revision", 7, forbidden, network));
+        assertFalse(relay.applyDeletion(marker("watch"), "shared-revision", 8, forbidden, network));
+        assertFalse(relay.applyDeletion(null, "shared-revision", 7, forbidden, network));
+        assertFalse(relay.applyDeletion(marker("watch"), "shared-revision", 7, () -> false, network));
+    }
+
+    @Test public void networkFailureDoesNotRestoreLocalCopyOrItsDeletionAuthority() {
+        PhoneMarkerRelay relay = new PhoneMarkerRelay();
+        relay.watchImportStarted("phone", 0, "shared-revision", 7);
+        relay.watchImported(marker("watch"));
+        try {
+            relay.applyDeletion(marker("watch"), "shared-revision", 7, () -> true,
+                    () -> { throw new IllegalStateException("network unavailable"); });
+            fail("Network error must reach caller");
+        } catch (IllegalStateException expected) {
+            assertEquals("network unavailable", expected.getMessage());
+        }
+        assertFalse(relay.acceptsDeletion(marker("watch"), "shared-revision", 7));
+    }
+
+    @Test public void localRemovalSuppressesEchoAndConsumesRevision() throws Exception {
         PhoneMarkerRelay relay = new PhoneMarkerRelay();
         relay.watchImportStarted("phone", 0, "shared-revision", 7);
         relay.watchImported(marker("watch"));

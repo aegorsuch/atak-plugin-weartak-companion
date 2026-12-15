@@ -146,7 +146,7 @@ public class BleCotBridge {
     void forwardGatewayCot(String xml, String pointRevision) {
         CotEvent event = GatewayCot.validate(xml);
         if (GatewayCot.isDeletionType(event.getType()))
-            throw new IllegalArgumentException("Gateway deletion must stay local");
+            throw new IllegalArgumentException("Gateway deletion requires point ownership validation");
         if (internalCotDispatcher == null || externalCotDispatcher == null) {
             throw new IllegalStateException("ATAK CoT dispatchers unavailable");
         }
@@ -159,6 +159,14 @@ public class BleCotBridge {
                     event.getStale().getMilliseconds()).encode());
         }
         internalCotDispatcher.dispatch(event, extras);
+        externalCotDispatcher.dispatch(event);
+    }
+
+    void forwardPointDeletion(GatewayCot.Deletion deletion) {
+        if (externalCotDispatcher == null)
+            throw new IllegalStateException("ATAK network dispatcher unavailable");
+        // Callers already authorized and removed the local revision; do not reimport it.
+        CotEvent event = GatewayCot.validate(GatewayCot.deletionCot(deletion));
         externalCotDispatcher.dispatch(event);
     }
 

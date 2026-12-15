@@ -16,6 +16,8 @@ import com.atakmap.coremap.cot.event.CotPoint;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
 import org.json.JSONObject;
 import org.json.JSONException;
 
@@ -30,6 +32,7 @@ final class PhoneMarkerMapRelay {
     private final PhoneMarkerRelay policy;
     private final WearTakBleClient client;
     private final ReceivedCotTiming sourceTiming;
+    private final Consumer<GatewayCot.Deletion> networkDeletion;
     private final Map<Marker, Runnable> markers = new IdentityHashMap<>();
     private final PointMapItem.OnPointChangedListener pointListener = item -> changed(item);
     private final MapItem.OnMetadataChangedListener metadataListener = (item, key) -> changed(item);
@@ -38,10 +41,12 @@ final class PhoneMarkerMapRelay {
     private MapEventDispatcher dispatcher;
     private MapView mapView;
 
-    PhoneMarkerMapRelay(PhoneMarkerRelay policy, WearTakBleClient client, ReceivedCotTiming sourceTiming) {
+    PhoneMarkerMapRelay(PhoneMarkerRelay policy, WearTakBleClient client, ReceivedCotTiming sourceTiming,
+                        Consumer<GatewayCot.Deletion> networkDeletion) {
         this.policy = policy;
         this.client = client;
         this.sourceTiming = sourceTiming;
+        this.networkDeletion = networkDeletion;
     }
 
     synchronized void start(MapView view) {
@@ -148,8 +153,8 @@ final class PhoneMarkerMapRelay {
                             || !policy.acceptsDeletion(snapshot(item), token, session)) {
                         LogX.d(TAG, "Point deletion ignored: unknown or changed revision");
                     } else {
-                        removed = policy.applyLocalDeletion(snapshot(item), token, session,
-                                item::removeFromGroup);
+                        removed = policy.applyDeletion(snapshot(item), token, session,
+                                item::removeFromGroup, () -> dispatchNetworkDeletion(uid));
                         LogX.d(TAG, "Point deletion applied=" + removed);
                     }
                 } catch (RuntimeException e) {
@@ -165,6 +170,18 @@ final class PhoneMarkerMapRelay {
             }
         });
         return true;
+    }
+
+    private void dispatchNetworkDeletion(String uid) {
+        try {
+            networkDeletion.accept(new GatewayCot.Deletion(
+                    UUID.randomUUID().toString(), uid, System.currentTimeMillis()));
+            LogX.i(TAG, "Point deletion handed to ATAK network; remote delivery unconfirmed");
+        } catch (RuntimeException e) {
+            LogX.e(TAG, "Point cleared locally; TAK network deletion failed", e);
+            Toast.makeText(mapView.getContext(),
+                    "Point cleared locally; TAK network deletion failed", Toast.LENGTH_LONG).show();
+        }
     }
 
     boolean receiveDeletionAck(String json) {
