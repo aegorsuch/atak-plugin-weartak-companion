@@ -155,14 +155,15 @@ final class MultiwatchGateway {
 
     void bind(LinearLayout panel) { this.panel = panel; render(); }
 
-    void forwardPhoneEmergency(String xml) {
-        if (!policy.current(token) || maps == null) return;
+    void forwardPhoneEmergency(com.atakmap.coremap.cot.event.CotEvent event) {
+        if (!policy.current(token) || maps == null || event == null
+                || !PhoneEmergencyRelay.isEmergencyType(event.getType())) return;
         try {
-            com.atakmap.coremap.cot.event.CotEvent event = GatewayCot.validate(xml);
-            if (!GatewayCot.isEmergencyType(event.getType()))
-                throw new IllegalArgumentException("Unsupported Gateway alert type: " + event.getType());
+            StringBuilder xml = new StringBuilder();
+            event.buildXml(xml);
+            GatewayCot.validate(xml.toString());
             if (!maps.allowsPhoneEvent(event.getUID())) return;
-            fanout(event.getUID(), xml, null);
+            fanout(event.getUID(), xml.toString(), null);
         } catch (RuntimeException e) {
             error("Alert not forwarded: " + e.getMessage());
         }
@@ -509,8 +510,14 @@ final class MultiwatchGateway {
             }
             ++source.forwarded;
             source.error = null;
-            LogX.i(TAG, source.device.address
-                    + ": owned point deleted locally; Gateway copies queued, no TAK network delete");
+            try {
+                bridge.forwardPointDeletion(deletion);
+                LogX.i(TAG, source.device.address
+                        + ": owned point deleted locally; Gateway copies queued; TAK network deletion dispatched");
+            } catch (RuntimeException e) {
+                source.error = "Point cleared locally; TAK network deletion failed: " + e.getMessage();
+                LogX.e(TAG, source.device.address + ": " + source.error, e);
+            }
         } catch (GatewayPointLedger.RejectedDeletion e) {
             source.error = "Point deletion rejected: " + e.getMessage();
             LogX.w(TAG, source.device.address + ": " + source.error);

@@ -190,6 +190,13 @@ final class PhoneMarkerRelay {
         }
     }
 
+    synchronized boolean applyDeletion(Snapshot marker, String token, long readySession,
+                                       LocalRemoval removal, Runnable networkDeletion) {
+        if (!applyLocalDeletion(marker, token, readySession, removal)) return false;
+        networkDeletion.run();
+        return true;
+    }
+
     synchronized void removed(String uid) {
         sent.remove(uid);
         watchCopies.remove(uid);

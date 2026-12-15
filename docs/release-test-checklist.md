@@ -48,11 +48,15 @@ features, leave it unchecked and record **N/A** with the reason in the results.
 - [ ] **Live points:** create a supported ATAK marker, move/rename it, and create a
   point from the watch. Supported changes reach the paired device without
   duplicates/echo loops. Do not expect BLE reconnect to replay old map points.
-- [ ] **Local shared-point deletion (BLE):** delete an unchanged point exchanged
+- [ ] **Shared-point deletion (single-bond BLE):** delete an unchanged point exchanged
   in the current session from each device. Eligible paired copies are removed;
-  unrelated/newer-edited points survive. A third TAK device keeps its copy and
-  receives no deletion. Repeat after reconnect to confirm stale deletions do not
-  remove points.
+  unrelated/newer-edited points survive. A watch-requested, revision-authorized
+  clear also dispatches a standard CoT deletion through ATAK's configured network
+  outputs; verify a third device on the test TAK server removes that point.
+  Ordinary local map removals do not gain an automatic network broadcast.
+  A network-dispatch failure is visible without disconnecting BLE; the watch's
+  deletion acknowledgement still describes the local copy, not remote receipt.
+  Repeat after reconnect to confirm stale deletions do not remove points.
 - [ ] **Direct/broadcast chat:** receive and reply to direct and All Chat Rooms
   messages. Recipients are correct; private replies never become broadcasts.
   Watch-send echoes do not create incoming duplicates/unread notifications on
@@ -97,11 +101,18 @@ features, leave it unchecked and record **N/A** with the reason in the results.
 - [ ] **Multiwatch Gateway (compatible Wear OS builds):** connect multiple
   watches, relay supported traffic, disconnect/reconnect one, and switch purpose.
   Gateway stays in BLE mode, does not provision settings, and leaves each watch's
-  configuration unchanged.
+  configuration unchanged. Receive direct and All Chat Rooms messages while
+  Gateway is active: chat must not produce an unsupported-alert warning, and
+  genuine emergency alerts/cancellations must still relay.
 - [ ] **Gateway point deletion:** create/update a point from a Gateway watch, then
   delete it. Its unchanged ATAK copy and other connected Gateway watch copies are
-  removed without disconnecting; a separate TAK device keeps its copy and receives
-  no deletion. Reconnect a watch and restart the phone plugin: deleted points must
+  removed without disconnecting. A separate ATAK device on the test TAK server
+  receives the standard CoT deletion and removes the same point. Only a
+  Gateway-owned point with an unchanged, confirmed revision may produce a network
+  deletion; ordinary local map removals do not gain an automatic network
+  broadcast. A network-dispatch failure must be reported without
+  dropping the BLE session or hiding successful local/Gateway cleanup.
+  Reconnect a watch and restart the phone plugin: deleted points must
   not reappear from queued updates or snapshots. Unknown/foreign points, watch
   positions, alerts, locally edited points and deletions older than the latest
   point revision must be rejected without disconnecting the watch. Points imported

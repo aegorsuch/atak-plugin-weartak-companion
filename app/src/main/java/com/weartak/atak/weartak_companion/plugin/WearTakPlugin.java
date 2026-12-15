@@ -2609,7 +2609,8 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
         unregisterMapItemListener();
         if (bleClient == null) return;
         bleCotBridge.setPhoneMarkerPolicy(phoneMarkerPolicy);
-        phoneMarkerRelay = new PhoneMarkerMapRelay(phoneMarkerPolicy, bleClient, receivedCotTiming);
+        phoneMarkerRelay = new PhoneMarkerMapRelay(phoneMarkerPolicy, bleClient, receivedCotTiming,
+                bleCotBridge::forwardPointDeletion);
         phoneMarkerRelay.start(MapView.getMapView());
         phoneUserRelay = new PhoneUserMapRelay(bleClient);
         phoneUserRelay.start(MapView.getMapView());
@@ -2657,9 +2658,7 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     private void forwardPhoneEmergencyToWatch(CotEvent event, android.os.Bundle extras) {
         if (event == null) return;
         if (gatewayPurpose && gateway != null) {
-            StringBuilder cot = new StringBuilder();
-            event.buildXml(cot);
-            gateway.forwardPhoneEmergency(cot.toString());
+            gateway.forwardPhoneEmergency(event);
             return;
         }
         if (garminEnabled && garminEntitySource != null) {
