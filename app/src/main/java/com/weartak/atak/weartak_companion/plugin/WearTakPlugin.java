@@ -233,6 +233,7 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
     private final PhoneMarkerRelay phoneMarkerPolicy = new PhoneMarkerRelay();
     private PhoneMarkerMapRelay phoneMarkerRelay;
     private PhoneRouteCatalogRelay phoneRoutes;
+    private PhoneRedXRelay phoneRedX;
     private PhoneRouteNavigationBridge phoneRouteNavigation;
     private GarminRouteNavigationTransport garminRouteNavigationTransport;
     private PhoneUserMapRelay phoneUserRelay;
@@ -732,6 +733,8 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
                     if (!connected && bleCotBridge != null) bleCotBridge.discardPendingCot();
                     if (!connected && phoneUserRelay != null) phoneUserRelay.disconnected();
                     if (!connected && phoneRoutes != null) phoneRoutes.disconnected("single");
+                    if (!connected && phoneRedX != null) phoneRedX.disconnected();
+                    if (!connected && phoneMarkerRelay != null) phoneMarkerRelay.setDedicatedRedX(false);
                     if (systemBondedConnection != null)
                         systemBondedConnection.onConnectionChanged(connected, refreshing);
                     BloodhoundBridge bridge = bloodhoundBridge;
@@ -854,6 +857,19 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
                             || "settings_request".equals(diagnosticType)
                             || "settings_changed".equals(diagnosticType)) {
                         if ("watch_info".equals(diagnosticType)) {
+                            if (phoneRedX != null) {
+                                JSONObject capabilities = pointEnvelope.optJSONObject("payload");
+                                String redXSession = PhoneRedX.traditionalSession(capabilities);
+                                boolean supported = redXSession != null && incomingOwner.isBondedConnected();
+                                if (phoneMarkerRelay != null) phoneMarkerRelay.setDedicatedRedX(supported);
+                                if (supported) phoneRedX.ready(incomingOwner, incomingSession, redXSession);
+                                else {
+                                    phoneRedX.disconnected();
+                                    if (capabilities != null && capabilities.optInt("phoneRedXVersion", 0) == 1
+                                            && redXSession == null)
+                                        LogX.w(TAG, "Ignoring invalid Red X session capability");
+                                }
+                            }
                             if (phoneRoutes != null) {
                                 JSONObject routeCapabilities = pointEnvelope.optJSONObject("payload");
                                 String routeSession = routeCapabilities == null ? ""
@@ -2630,10 +2646,14 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
             phoneRouteNavigation = new PhoneRouteNavigationBridge(bleClient);
             phoneRoutes = new PhoneRouteCatalogRelay(MapView.getMapView());
             phoneRoutes.start();
+            phoneRedX = new PhoneRedXRelay(MapView.getMapView());
+            phoneRedX.start();
         }
     }
 
     private void unregisterMapItemListener() {
+        if (phoneRedX != null) phoneRedX.stop();
+        phoneRedX = null;
         if (phoneRoutes != null) phoneRoutes.stop();
         phoneRoutes = null;
         if (phoneRouteNavigation != null) phoneRouteNavigation.close();

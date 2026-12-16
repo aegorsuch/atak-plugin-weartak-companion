@@ -141,8 +141,7 @@ public class WearTakBleClient {
                     String session = gatewayHealthSession;
                     if (session == null) return false;
                     try {
-                        String hello = new JSONObject().put("msg_type", "gateway_hello")
-                                .put("version", 1).put("session", session).toString();
+                        String hello = GatewayPolicy.hello(session);
                         return writeJsonLineToWatch(hello);
                     } catch (org.json.JSONException e) {
                         error("Gateway health probe could not be built: " + e.getMessage());

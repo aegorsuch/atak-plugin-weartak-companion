@@ -116,6 +116,11 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   configuration unchanged. Receive direct and All Chat Rooms messages while
   Gateway is active: chat must not produce an unsupported-alert warning, and
   genuine emergency alerts/cancellations must still relay.
+- [ ] **Wear OS Red X (compatible watches):** in single-watch and Gateway modes,
+  place, move, hide, and show ATAK's Red X; verify each watch reflects its
+  current position and visibility without altering ordinary SPI markers.
+  Reconnect a watch and add a Gateway late joiner; both must receive the current
+  state. Confirm older watches still connect normally.
 - [ ] **Gateway Bloodhound (compatible watches):** start, replace, update, and
   stop the native ATAK target from phone and watches. Verify every connected
   watch and a late joiner see the same confirmed state. Race commands from two

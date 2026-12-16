@@ -25,7 +25,8 @@ public class GatewayPolicyTest {
         assertTrue(policy.admit("tenth", true, false) >= 0);
     }
 
-    @Test public void exactSessionNegotiationAndMapEnvelopeArePermittedButNotExtraSettings() {
+    @Test public void exactSessionNegotiationAndMapEnvelopeArePermittedButNotExtraSettings() throws Exception {
+        assertTrue(GatewayPolicy.allowedOutput(GatewayPolicy.hello("token-1")));
         assertTrue(GatewayPolicy.allowedOutput(
                 "{\"msg_type\":\"gateway_hello\",\"version\":1,\"session\":\"token-1\"}"));
         assertFalse(GatewayPolicy.allowedOutput(
@@ -44,6 +45,8 @@ public class GatewayPolicyTest {
                 "{\"msg_type\":\"phone_routes_snapshot\",\"session\":\"token-1\",\"payload\":{},\"settings\":{}}"));
         assertTrue(GatewayPolicy.allowedOutput(
                 "{\"msg_type\":\"gateway_hello\",\"version\":1,\"session\":\"token-1\",\"gatewayBloodhoundVersion\":1}"));
+        assertTrue(GatewayPolicy.allowedOutput(
+                "{\"msg_type\":\"gateway_hello\",\"version\":1,\"session\":\"token-1\",\"gatewayBloodhoundVersion\":1,\"phoneRedXVersion\":1}"));
         assertTrue(GatewayPolicy.allowedOutput(
                 "{\"msg_type\":\"gateway_bloodhound_state\",\"version\":1,\"session\":\"token-1\",\"payload\":{}}"));
         assertFalse(GatewayPolicy.allowedOutput(

@@ -31,6 +31,9 @@ final class MultiwatchGateway {
     private final LinkedHashSet<String> chatOrigins = new LinkedHashSet<>();
     private WearTakBleClient scanner;
     private GatewayMapBridge maps;
+    private com.atakmap.android.maps.MapView mapView;
+    private final PhoneRedX redX = new PhoneRedX();
+    private boolean redXPositionError;
     private PhoneRouteCatalogRelay phoneRoutes;
     private BloodhoundBridge gatewayBloodhoundBridge;
     private GatewayBloodhound bloodhound;
@@ -42,6 +45,13 @@ final class MultiwatchGateway {
     private final Runnable pump = new Runnable() {
         @Override public void run() {
             if (!policy.current(token)) return;
+            boolean redXValid = false;
+            for (Peer peer : peers.values()) {
+                if (peer.negotiated && peer.redXEnabled) {
+                    redXValid = updateRedX();
+                    break;
+                }
+            }
             if (bloodhound != null) {
                 try {
                     GatewayBloodhound.Completed done = bloodhound.poll(SystemClock.elapsedRealtime());
@@ -65,6 +75,24 @@ final class MultiwatchGateway {
             for (Peer peer : peers.values()) {
                 if (!current(peer) || !peer.negotiated || peer.client == null
                         || !peer.client.gatewayTxIdle()) continue;
+                if (peer.redXEnabled && redXValid) {
+                    try {
+                        long now = SystemClock.elapsedRealtime();
+                        String state = redX.pending(peer.redXState, peer.protocolSession, now);
+                        if (state != null) {
+                            if (peer.client.writeJsonLineToWatch(state, peer.bleSession)) {
+                                redX.accepted(peer.redXState, now);
+                                if ("Red X output blocked; retrying".equals(peer.error))
+                                    peer.error = null;
+                                continue;
+                            }
+                            peer.error = "Red X output blocked; retrying";
+                        }
+                    } catch (org.json.JSONException e) {
+                        peer.error = "Red X serialization failed: " + e.getMessage();
+                        LogX.e(TAG, peer.error, e);
+                    }
+                }
                 if (peer.bloodhoundEnabled && bloodhound != null) {
                     if (!peer.bloodhoundResults.isEmpty()) {
                         if (peer.client.writeJsonLineToWatch(peer.bloodhoundResults.peekFirst(),
@@ -103,6 +131,8 @@ final class MultiwatchGateway {
         boolean paused;
         boolean negotiated;
         boolean bloodhoundEnabled;
+        boolean redXEnabled;
+        PhoneRedX.Peer redXState = new PhoneRedX.Peer();
         GatewayBloodhound.Peer bloodhoundState = new GatewayBloodhound.Peer();
         final java.util.ArrayDeque<String> bloodhoundResults = new java.util.ArrayDeque<>();
         String protocolSession;
@@ -128,6 +158,7 @@ final class MultiwatchGateway {
         phoneRoutes = new PhoneRouteCatalogRelay(com.atakmap.android.maps.MapView.getMapView());
         phoneRoutes.start();
         com.atakmap.android.maps.MapView view = com.atakmap.android.maps.MapView.getMapView();
+        mapView = view;
         gatewayBloodhoundBridge = new BloodhoundBridge(view, new BloodhoundBridge.Transport() {
             @Override public boolean connected() { return policy.current(token); }
             @Override public boolean send(JSONObject envelope) { return false; }
@@ -202,6 +233,7 @@ final class MultiwatchGateway {
         policy.stop();
         if (phoneRoutes != null) phoneRoutes.stop();
         phoneRoutes = null;
+        mapView = null;
         if (gatewayBloodhoundBridge != null) gatewayBloodhoundBridge.close();
         gatewayBloodhoundBridge = null;
         bloodhound = null;
@@ -264,6 +296,8 @@ final class MultiwatchGateway {
                 if (phoneRoutes != null) phoneRoutes.disconnected(peer.device.address);
                 if (bloodhound != null) bloodhound.disconnected(peer.bloodhoundState);
                 peer.bloodhoundEnabled = false;
+                peer.redXEnabled = false;
+                peer.redXState = new PhoneRedX.Peer();
                 peer.bloodhoundState = new GatewayBloodhound.Peer();
                 peer.bloodhoundResults.clear();
                 peer.negotiated = false;
@@ -301,9 +335,7 @@ final class MultiwatchGateway {
                 };
                 main.postDelayed(peer.negotiationTimeout, GatewayNegotiation.TIMEOUT_MS);
                 try {
-                    String hello = new JSONObject().put("msg_type", "gateway_hello")
-                            .put("version", 1).put("session", handshake)
-                            .put("gatewayBloodhoundVersion", 1).toString();
+                    String hello = GatewayPolicy.hello(handshake);
                     if (!client.writeJsonLineToWatch(hello, receiveSession))
                         peer.error = "Gateway handshake could not be queued";
                 } catch (org.json.JSONException e) {
@@ -370,6 +402,8 @@ final class MultiwatchGateway {
                                     .putString("team_" + peer.device.address, peer.team)
                                     .putString("role_" + peer.device.address, peer.role).apply();
                             if (!peer.negotiated) {
+                                peer.redXEnabled = env.optInt("phoneRedXVersion", 0) == 1;
+                                peer.redXState = new PhoneRedX.Peer();
                                 peer.bloodhoundEnabled = env.optInt("gatewayBloodhoundVersion", 0) == 1;
                                 peer.bloodhoundState = new GatewayBloodhound.Peer();
                                 peer.bloodhoundResults.clear();
@@ -502,6 +536,8 @@ final class MultiwatchGateway {
         if (bloodhound != null) bloodhound.disconnected(peer.bloodhoundState);
         if (peer.negotiationTimeout != null) main.removeCallbacks(peer.negotiationTimeout);
         peer.negotiated = false;
+        peer.redXEnabled = false;
+        peer.redXState = new PhoneRedX.Peer();
         peer.negotiation.clear();
         peer.protocolSession = null;
         peer.bleSession = -1;
@@ -646,12 +682,31 @@ final class MultiwatchGateway {
         if (maps != null && maps.isDeleted(uid)) return;
         for (Peer peer : peers.values()) {
             if (peer == source || !peer.negotiated || uid.equals(peer.uid)) continue;
+            if (source == null && peer.redXEnabled && isLocalRedX(uid)) continue;
             if (!peer.fanout.offer(uid, xml)) {
                 peer.error = "Map output queue full (128); latest new entity not queued";
                 LogX.w(TAG, peer.device.address + ": " + peer.error);
             }
         }
         render();
+    }
+
+    private boolean isLocalRedX(String uid) {
+        if (!"Red X".equals(uid) || mapView == null || mapView.getRootGroup() == null) return false;
+        return PhoneRedXMap.isRedX(mapView.getRootGroup().deepFindUID(uid));
+    }
+
+    private boolean updateRedX() {
+        try {
+            boolean available = PhoneRedXMap.update(mapView, redX);
+            redXPositionError = false;
+            return available;
+        } catch (IllegalArgumentException e) {
+            if (!redXPositionError)
+                error("Red X position unavailable; retaining previous watch state");
+            redXPositionError = true;
+            return false;
+        }
     }
     private boolean sendMap(Peer peer, String xml) {
         if (!peer.negotiated || peer.bleSession != peer.client.getReadySession()) return false;

@@ -1,6 +1,7 @@
 package com.weartak.atak.weartak_companion.plugin;
 
 import org.json.JSONObject;
+import org.json.JSONException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -32,6 +33,12 @@ final class GatewayPolicy {
     static String pairingPreferences(String address) { return "wtk_gateway_pair_" + address; }
     static String retryPreferences(String address) { return "wtk_gateway_retry_" + address; }
 
+    static String hello(String session) throws JSONException {
+        return new JSONObject().put("msg_type", "gateway_hello").put("version", 1)
+                .put("session", session).put("gatewayBloodhoundVersion", 1)
+                .put("phoneRedXVersion", 1).toString();
+    }
+
     static boolean allowedOutput(String json) {
         try {
             JSONObject env = new JSONObject(json);
@@ -41,7 +48,9 @@ final class GatewayPolicy {
             if (!session.matches("[a-zA-Z0-9-]{1,64}")) return false;
             if ("gateway_hello".equals(type)) {
                 return env.optInt("version") == 1 && (env.length() == 3
-                        || (env.length() == 4 && env.optInt("gatewayBloodhoundVersion") == 1));
+                        || (env.length() == 4 && env.optInt("gatewayBloodhoundVersion") == 1)
+                        || (env.length() == 5 && env.optInt("gatewayBloodhoundVersion") == 1
+                            && env.optInt("phoneRedXVersion") == 1));
             }
             if ("gateway_bloodhound_state".equals(type)) {
                 return env.length() == 4 && env.optInt("version") == 1
@@ -65,6 +74,24 @@ final class GatewayPolicy {
                         && payload.optJSONArray("routes").length() <= GarminRouteProtocol.MAX_ROUTES
                         && json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
                         <= PhoneRouteCatalog.MAX_BYTES;
+            }
+            if (PhoneRedX.TYPE.equals(type)) {
+                JSONObject payload = env.optJSONObject("payload");
+                if (env.length() != 3 || payload == null
+                        || !(payload.opt("version") instanceof Integer)
+                        || payload.optInt("version") != 1
+                        || !(payload.opt("sequence") instanceof Integer
+                             || payload.opt("sequence") instanceof Long)
+                        || payload.optLong("sequence", -1) < 0
+                        || !(payload.opt("visible") instanceof Boolean)) return false;
+                if (!payload.optBoolean("visible")) return payload.length() == 3;
+                Object lat = payload.opt("lat"), lon = payload.opt("lon");
+                if (payload.length() != 5 || !(lat instanceof Number) || !(lon instanceof Number))
+                    return false;
+                double latitude = ((Number) lat).doubleValue();
+                double longitude = ((Number) lon).doubleValue();
+                return Double.isFinite(latitude) && Math.abs(latitude) <= 90
+                        && Double.isFinite(longitude) && Math.abs(longitude) <= 180;
             }
             return "gateway_cot".equals(type) && env.length() == 3
                     && !env.optString("cot").isEmpty()
