@@ -25,6 +25,11 @@ features, leave it unchecked and record **N/A** with the reason in the results.
 - [ ] **Connect and recover:** connect, move out of Bluetooth range and return,
   then toggle phone Bluetooth off/on. Status matches the actual connection.
   Traditional BLE reconnects to the same bonded watch without changing modes.
+- [ ] **Delayed Companion service:** for a previously ready bonded test watch,
+  exercise A11A discovery failures and delayed service startup. Retries use
+  jittered 2, 5, 10, and 20-second steps, then 54-60 seconds; intentional
+  disconnect, mode change, and bond loss cancel recovery. A never-ready watch
+  does not gain ongoing retries, and unrelated failures keep their normal backoff.
 - [ ] **Intentional disconnect:** Disconnect stays disconnected until deliberately
   reconnected. Android/Galaxy Wearable bonds remain intact.
 - [ ] **Pairing-mode changes:** switch among available BLE, Samsung Wearable, and

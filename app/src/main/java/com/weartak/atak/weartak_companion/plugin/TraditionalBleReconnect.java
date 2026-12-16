@@ -1,11 +1,15 @@
 package com.weartak.atak.weartak_companion.plugin;
 
+import java.util.Random;
+
 /**
  * Traditional BLE only. Timers and transport callbacks run on the client's main thread.
  * Only a services-ready bonded peer can arm ongoing retries. A service change during
  * initial setup permits one bounded retry of the same bonded peer, never discovery/pairing.
  */
 final class TraditionalBleReconnect {
+    private static final long[] MISSING_SERVICE_RETRY_MS = {2000, 5000, 10000, 20000, 60000};
+
     interface Transport {
         boolean available();
         boolean busy();
@@ -16,16 +20,23 @@ final class TraditionalBleReconnect {
 
     private final SystemBondedWatchConnection.Scheduler scheduler;
     private final Transport transport;
+    private final Random jitter;
     private boolean running, allowed, ready, retrying, awaiting;
     private boolean setupRecoveryAttempted, setupOnly;
     private String target;
     private long generation;
-    private int failures, missed;
+    private int failures, missingServiceFailures, missed;
     private Runnable retry, timeout, health;
 
     TraditionalBleReconnect(SystemBondedWatchConnection.Scheduler scheduler, Transport transport) {
+        this(scheduler, transport, new Random());
+    }
+
+    TraditionalBleReconnect(SystemBondedWatchConnection.Scheduler scheduler, Transport transport,
+                            Random jitter) {
         this.scheduler = scheduler;
         this.transport = transport;
+        this.jitter = jitter;
     }
 
     void start(boolean allowed) {
@@ -49,7 +60,7 @@ final class TraditionalBleReconnect {
         target = null;
         setupRecoveryAttempted = setupOnly = false;
         ready = retrying = awaiting = false;
-        failures = missed = 0;
+        failures = missingServiceFailures = missed = 0;
         cancel();
     }
 
@@ -73,6 +84,7 @@ final class TraditionalBleReconnect {
         setupOnly = false;
         ready = true;
         retrying = awaiting = false;
+        missingServiceFailures = 0;
         if (confirmed) failures = 0;
         missed = 0;
         scheduleHealth();
@@ -83,6 +95,20 @@ final class TraditionalBleReconnect {
     }
 
     void onLoss() {
+        missingServiceFailures = 0;
+        handleLoss();
+    }
+
+    void onCompanionServiceMissing() {
+        if (eligible() && !setupOnly) {
+            missingServiceFailures = Math.min(missingServiceFailures + 1, MISSING_SERVICE_RETRY_MS.length);
+        } else {
+            missingServiceFailures = 0;
+        }
+        handleLoss();
+    }
+
+    private void handleLoss() {
         cancel();
         if (setupOnly) {
             target = null;
@@ -115,7 +141,7 @@ final class TraditionalBleReconnect {
             setupOnly = false;
         }
         ready = retrying = awaiting = false;
-        failures = 0;
+        failures = missingServiceFailures = 0;
     }
 
     void resume() {
@@ -141,7 +167,11 @@ final class TraditionalBleReconnect {
             if (!current(token) || !retrying) return;
             retry = null;
             if (!transport.available()) { pause(); return; }
-            if (transport.busy()) { scheduleRetry(); return; }
+            if (transport.busy()) {
+                missingServiceFailures = 0;
+                scheduleRetry();
+                return;
+            }
             timeout = () -> {
                 if (!current(token) || !retrying) return;
                 timeout = null;
@@ -151,7 +181,14 @@ final class TraditionalBleReconnect {
             scheduler.later(timeout, 30000);
             if (!transport.connect(target)) onLoss();
         };
-        scheduler.later(retry, failures++ == 0 ? 2000 : 60000);
+        long delay = failures++ == 0 ? 2000 : 60000;
+        if (missingServiceFailures > 0) {
+            long base = MISSING_SERVICE_RETRY_MS[missingServiceFailures - 1];
+            long min = base - base / 10;
+            long max = Math.min(60000, base + base / 10);
+            delay = min + jitter.nextInt((int) (max - min + 1));
+        }
+        scheduler.later(retry, delay);
     }
 
     private void scheduleHealth() {

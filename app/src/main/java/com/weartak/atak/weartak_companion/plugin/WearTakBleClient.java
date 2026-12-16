@@ -323,7 +323,8 @@ public class WearTakBleClient {
         runOnMain(() -> {
             if (token != sessionGeneration || !started) return;
             resetSession(reason);
-            reconnect.onLoss();
+            if ("service_missing".equals(reason)) reconnect.onCompanionServiceMissing();
+            else reconnect.onLoss();
             error(msg);
         });
     }
