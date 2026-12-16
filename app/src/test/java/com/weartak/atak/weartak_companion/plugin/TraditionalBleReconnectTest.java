@@ -77,6 +77,22 @@ public class TraditionalBleReconnectTest {
         assertTrue(scheduler.pending.isEmpty());
     }
 
+    @Test public void previouslyReadyManualAttemptRetriesOnlyAfterLoss() {
+        controller.start(true, "bonded-watch");
+        Runnable oldRetry = scheduler.first();
+        controller.beginPreviouslyReadyAttempt("bonded-watch");
+        oldRetry.run();
+        assertTrue(scheduler.pending.isEmpty());
+        assertEquals(0, transport.connects);
+
+        controller.onLoss();
+        assertEquals(2000, scheduler.delay());
+        scheduler.fire();
+        assertEquals("bonded-watch", transport.address);
+        controller.onLoss();
+        assertEquals(60000, scheduler.delay());
+    }
+
     @Test public void initialServiceChangeRetriesSelectedBondedPeerOnceWithoutArmingOngoingRetries() {
         controller.start(true);
         assertTrue(controller.onServiceChanged("selected-bonded-watch"));

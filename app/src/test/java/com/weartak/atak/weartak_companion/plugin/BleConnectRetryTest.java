@@ -259,6 +259,130 @@ public class BleConnectRetryTest {
         assertTrue(errors.isEmpty());
     }
 
+    @Test public void previouslyReadyGatewayPeerRetriesMissingServiceAfterManualReconnect() throws Exception {
+        gatewayClient();
+        userConnect();
+        ready(gatts.get(0));
+        client.disconnect();
+
+        userConnect();
+        missingService(gatts.get(1));
+
+        assertTrue(errors.contains("Companion service A11A missing"));
+        assertTrue(client.isAutoReconnecting());
+        assertTrue(delays.contains(2000L));
+        settle();
+        assertEquals(3, gatts.size());
+    }
+
+    @Test public void neverReadyGatewayPeerDoesNotRetryMissingService() throws Exception {
+        gatewayClient();
+        userConnect();
+        missingService(gatts.get(0));
+
+        assertFalse(client.isAutoReconnecting());
+        settle();
+        assertEquals(1, gatts.size());
+    }
+
+    @Test public void disconnectAndModeSwitchCancelPreviouslyReadyGatewayRetries() throws Exception {
+        gatewayClient();
+        userConnect();
+        ready(gatts.get(0));
+        client.disconnect();
+        userConnect();
+        missingService(gatts.get(1));
+        client.disconnect();
+        settle();
+        assertEquals(2, gatts.size());
+
+        userConnect();
+        missingService(gatts.get(2));
+        client.setAutomaticReconnectAllowed(false);
+        settle();
+        assertEquals(3, gatts.size());
+    }
+
+    @Test public void bondLossClearsPreviouslyReadyGatewayIdentity() throws Exception {
+        gatewayClient();
+        userConnect();
+        ready(gatts.get(0));
+        client.disconnect();
+        broadcastBond(WATCH, BluetoothDevice.BOND_NONE, -1);
+        drain();
+        assertNull(client.getPreferredAddress());
+        userConnect();
+        missingService(gatts.get(1));
+        assertFalse(client.isAutoReconnecting());
+        settle();
+        assertEquals(2, gatts.size());
+    }
+
+    @Test public void unbondedGatewayPeerMustReachReadinessAgainAfterRePairing() throws Exception {
+        gatewayClient();
+        userConnect();
+        ready(gatts.get(0));
+        client.disconnect();
+
+        bond = BluetoothDevice.BOND_NONE;
+        userConnect();
+        assertNull(client.getPreferredAddress());
+        bond = BluetoothDevice.BOND_BONDED;
+        userConnect();
+        missingService(gatts.get(1));
+        assertFalse(client.isAutoReconnecting());
+        settle();
+        assertEquals(2, gatts.size());
+    }
+
+    @Test public void selectingAnotherGatewayPeerDoesNotInheritReadiness() throws Exception {
+        gatewayClient();
+        userConnect();
+        ready(gatts.get(0));
+        client.disconnect();
+        String other = "48:E3:6B:A8:BE:CE";
+        BluetoothDevice otherDevice = mock(BluetoothDevice.class);
+        when(otherDevice.getAddress()).thenReturn(other);
+        when(otherDevice.getBondState()).thenReturn(BluetoothDevice.BOND_BONDED);
+        when(otherDevice.connectGatt(any(Context.class), anyBoolean(), any(BluetoothGattCallback.class), anyInt()))
+                .thenAnswer(i -> {
+                    BluetoothGatt gatt = gatt(otherDevice);
+                    gatts.add(gatt);
+                    return gatt;
+                });
+        when(adapter.getRemoteDevice(other)).thenReturn(otherDevice);
+        client.connectToSelectedDevice(new WearTakBleClient.DiscoveredDevice("other", other, -50));
+        settle();
+        missingService(gatts.get(1));
+        assertFalse(client.isAutoReconnecting());
+        settle();
+        assertEquals(2, gatts.size());
+    }
+
+    private void missingService(BluetoothGatt attempt) {
+        when(attempt.getService(WearTakBleClient.COMPANION_SERVICE_UUID)).thenReturn(null);
+        callback.onConnectionStateChange(attempt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED);
+        drain();
+        callback.onMtuChanged(attempt, 247, BluetoothGatt.GATT_SUCCESS);
+        drain();
+        callback.onServicesDiscovered(attempt, BluetoothGatt.GATT_SUCCESS);
+        drain();
+    }
+
+    private void gatewayClient() throws Exception {
+        Handler main = (Handler) get("main");
+        Context context = (Context) get("appContext");
+        client = new WearTakBleClient(context, status::add, WATCH);
+        set("appContext", context);
+        set("main", main);
+        set("bluetoothAdapter", adapter);
+        set("started", true);
+        client.setAutomaticReconnectAllowed(true);
+        ((TraditionalBleReconnect) get("reconnect")).start(true);
+        client.setJsonListener(new Listener());
+        callback = (BluetoothGattCallback) get("gattCallback");
+    }
+
     @Test public void samsungOwnedConnectNeverCreatesMissingBond() throws Exception {
         bond = BluetoothDevice.BOND_NONE;
         client.connectToSelectedDevice(new WearTakBleClient.DiscoveredDevice("w", WATCH, -50), false);
