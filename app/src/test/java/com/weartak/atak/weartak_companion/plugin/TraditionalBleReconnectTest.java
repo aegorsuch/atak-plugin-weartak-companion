@@ -3,6 +3,7 @@ package com.weartak.atak.weartak_companion.plugin;
 import org.junit.Test;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Random;
 import static org.junit.Assert.*;
 
 public class TraditionalBleReconnectTest {
@@ -75,6 +76,90 @@ public class TraditionalBleReconnectTest {
         controller.onLoss();
         controller.resume();
         assertTrue(scheduler.pending.isEmpty());
+    }
+
+    @Test public void missingServiceUsesBoundedJitteredBackoff() {
+        long[] minimum = {1800, 4500, 9000, 18000, 54000, 54000};
+        long[] maximum = {2200, 5500, 11000, 22000, 60000, 60000};
+        for (boolean upper : new boolean[]{false, true}) {
+            Scheduler timer = new Scheduler();
+            TraditionalBleReconnect peer = new TraditionalBleReconnect(timer, new Transport(),
+                    new Random() {
+                        @Override public int nextInt(int bound) { return upper ? bound - 1 : 0; }
+                    });
+            peer.start(true);
+            peer.onReady("bonded-watch");
+            for (int i = 0; i < minimum.length; i++) {
+                peer.onCompanionServiceMissing();
+                assertEquals(upper ? maximum[i] : minimum[i], timer.delay());
+                timer.fire();
+            }
+        }
+    }
+
+    @Test public void missingServiceBackoffResetsOnReadinessAndUnrelatedFailure() {
+        Scheduler timer = new Scheduler();
+        TraditionalBleReconnect peer = new TraditionalBleReconnect(timer, new Transport(),
+                new Random() {
+                    @Override public int nextInt(int bound) { return bound / 2; }
+                });
+        peer.start(true);
+        peer.onReady("bonded-watch");
+        peer.onCompanionServiceMissing();
+        assertEquals(2000, timer.delay());
+        timer.fire();
+        peer.onCompanionServiceMissing();
+        assertEquals(5000, timer.delay());
+        timer.fire();
+        peer.onLoss();
+        assertEquals(60000, timer.delay());
+        timer.fire();
+        peer.onCompanionServiceMissing();
+        assertEquals(2000, timer.delay());
+        peer.onReady("bonded-watch", false);
+        peer.onCompanionServiceMissing();
+        assertEquals(2000, timer.delay());
+    }
+
+    @Test public void missingServiceNeverArmsOrExtendsIneligibleRecovery() {
+        controller.start(true);
+        controller.onCompanionServiceMissing();
+        assertTrue(scheduler.pending.isEmpty());
+        assertTrue(controller.onServiceChanged("selected-bonded-watch"));
+        scheduler.fire();
+        controller.onCompanionServiceMissing();
+        assertTrue(scheduler.pending.isEmpty());
+
+        controller.beginPreviouslyReadyAttempt("bonded-watch");
+        controller.onCompanionServiceMissing();
+        Runnable stale = scheduler.first();
+        controller.disarm();
+        stale.run();
+        controller.onCompanionServiceMissing();
+        assertTrue(scheduler.pending.isEmpty());
+        controller.start(false, "bonded-watch");
+        controller.onCompanionServiceMissing();
+        assertTrue(scheduler.pending.isEmpty());
+    }
+
+    @Test public void busyTransportReturnsToNormalBackoffAfterMissingService() {
+        Scheduler timer = new Scheduler();
+        Transport busyTransport = new Transport();
+        TraditionalBleReconnect peer = new TraditionalBleReconnect(timer, busyTransport,
+                new Random() {
+                    @Override public int nextInt(int bound) { return bound / 2; }
+                });
+        peer.start(true);
+        peer.onReady("bonded-watch");
+        peer.onCompanionServiceMissing();
+        busyTransport.busy = true;
+        timer.fire();
+        assertEquals(0, busyTransport.connects);
+        assertEquals(60000, timer.delay());
+        busyTransport.busy = false;
+        timer.fire();
+        peer.onCompanionServiceMissing();
+        assertEquals(2000, timer.delay());
     }
 
     @Test public void previouslyReadyManualAttemptRetriesOnlyAfterLoss() {

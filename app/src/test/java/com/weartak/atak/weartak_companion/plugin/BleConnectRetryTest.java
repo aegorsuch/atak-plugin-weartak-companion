@@ -270,9 +270,21 @@ public class BleConnectRetryTest {
 
         assertTrue(errors.contains("Companion service A11A missing"));
         assertTrue(client.isAutoReconnecting());
-        assertTrue(delays.contains(2000L));
+        assertTrue(delays.stream().anyMatch(delay -> delay >= 1800 && delay <= 2200));
         settle();
         assertEquals(3, gatts.size());
+        missingService(gatts.get(2));
+        assertTrue(delays.stream().anyMatch(delay -> delay >= 4500 && delay <= 5500));
+        settle();
+        assertEquals(4, gatts.size());
+        BluetoothGatt attempt = gatts.get(3);
+        callback.onConnectionStateChange(attempt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED);
+        drain();
+        callback.onMtuChanged(attempt, 247, BluetoothGatt.GATT_SUCCESS);
+        drain();
+        callback.onServicesDiscovered(attempt, BluetoothGatt.GATT_FAILURE);
+        drain();
+        assertTrue(delays.contains(60000L));
     }
 
     @Test public void neverReadyGatewayPeerDoesNotRetryMissingService() throws Exception {
@@ -283,6 +295,20 @@ public class BleConnectRetryTest {
         assertFalse(client.isAutoReconnecting());
         settle();
         assertEquals(1, gatts.size());
+    }
+
+    @Test public void missingServiceRetryStopsIfBondIsLostBeforeTimerFires() throws Exception {
+        gatewayClient();
+        userConnect();
+        ready(gatts.get(0));
+        client.disconnect();
+        userConnect();
+        missingService(gatts.get(1));
+        bond = BluetoothDevice.BOND_NONE;
+        settle();
+        assertEquals(2, gatts.size());
+        assertFalse(client.isAutoReconnecting());
+        assertTrue(trustLost.contains("bond_lost_before_retry"));
     }
 
     @Test public void disconnectAndModeSwitchCancelPreviouslyReadyGatewayRetries() throws Exception {
