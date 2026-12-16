@@ -58,6 +58,11 @@ final class TraditionalBleReconnect {
         if (!allowed) disarm();
     }
 
+    void beginPreviouslyReadyAttempt(String address) {
+        disarm();
+        target = address;
+    }
+
     void onReady(String address) {
         onReady(address, true);
     }

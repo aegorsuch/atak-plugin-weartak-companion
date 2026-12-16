@@ -867,6 +867,7 @@ public class WearTakBleClient {
     }
 
     public synchronized void connectToSelectedDevice(DiscoveredDevice device, boolean allowBondCreation) {
+        String previouslyReady = automaticReconnectAllowed ? reconnectPreference().armedAddress() : null;
         reconnect.disarm();
         if (automaticReconnectAllowed) reconnectPreference().disarm();
         cancelConnectRetry();
@@ -878,6 +879,18 @@ public class WearTakBleClient {
                 handleTrustLoss(device.address, "likely_stale_bond",
                         "Pairing retries stopped. Clear the old pairing on both devices, then tap Retry pairing.");
                 return;
+            }
+        }
+        if (!started && device != null && device.address != null) start();
+        if (automaticReconnectAllowed && allowBondCreation && started && device != null
+                && device.address != null && bluetoothUnavailableReason() == null) {
+            boolean bonded = isBondedAddress(device.address);
+            if (!bonded && gatewayOnly) clearPreferredAddressIfMatches(device.address);
+            if (bonded && (device.address.equals(previouslyReady)
+                    // Gateway pairing preferences are per-peer and saved only after CCCD readiness.
+                    || (gatewayOnly && device.address.equals(getPreferredAddress())))) {
+                reconnectPreference().arm(device.address);
+                reconnect.beginPreviouslyReadyAttempt(device.address);
             }
         }
         // Samsung Wearable (allowBondCreation=false) keeps its own owner-driven recovery.
