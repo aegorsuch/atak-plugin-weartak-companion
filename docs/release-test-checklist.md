@@ -104,18 +104,28 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   ATAK route; verify ordered vertices and watch refresh. Route-vertex tracking
   stays local to the watch; it does not start native ATAK Bloodhound.
 - [ ] **Wear OS phone routes:** with compatible single-bond and Gateway watches,
-  verify existing routes appear on connection; create, rename, edit, and remove
+  verify existing routes appear on connection; create, rename, and edit
   routes and check names and vertex order. Connect multiple Gateway watches,
   add a late joiner, and reconnect one while another receives edits. Invalid or
-  oversized catalogs must report an error and retain the prior watch catalog.
+  oversized catalogs must report an error and retain omitted watch routes.
+  With partial-route support negotiated, verify valid routes update despite an
+  invalid route; without it, verify no partial catalog reaches the watch and
+  the update-required warning appears. Until restoration completeness is
+  verifiable, phone route removals are not synchronized to watches.
   Standalone watch routes and TAK-network routes must not be deleted by mirror
-  replacement. Check older watches remain unaffected.
+  replacement. Restart ATAK with saved routes and verify watches do not receive
+  an incomplete catalog while routes restore. Check older watches remain unaffected.
 - [ ] **Multiwatch Gateway (compatible Wear OS builds):** connect multiple
   watches, relay supported traffic, disconnect/reconnect one, and switch purpose.
   Gateway stays in BLE mode, does not provision settings, and leaves each watch's
   configuration unchanged. Receive direct and All Chat Rooms messages while
   Gateway is active: chat must not produce an unsupported-alert warning, and
   genuine emergency alerts/cancellations must still relay.
+- [ ] **Wear OS Red X (compatible watches):** in single-watch and Gateway modes,
+  place, move, hide, and show ATAK's Red X; verify each watch reflects its
+  current position and visibility without altering ordinary SPI markers.
+  Reconnect a watch and add a Gateway late joiner; both must receive the current
+  state. Confirm older watches still connect normally.
 - [ ] **Gateway Bloodhound (compatible watches):** start, replace, update, and
   stop the native ATAK target from phone and watches. Verify every connected
   watch and a late joiner see the same confirmed state. Race commands from two
@@ -138,6 +148,13 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   can be authorized. Repeat with an unsupported event type: report rejection but
   preserve connection. On an isolated test network, confirm a manual alert
   cancellation with physiology device identity relays without disconnecting.
+- [ ] **Phone point deletion reconciliation (when supported):** in Traditional
+  and Gateway modes, delete a previously shared point while one watch is offline;
+  reconnect and restart devices and confirm each watch removes only its confirmed,
+  unchanged copy. Repeat with a watch-origin shared point, a reused UID, a
+  watch-side edit, and an incomplete or interrupted synchronization. Unrelated,
+  newer, private, and unconfirmed points must remain; local reconciliation must
+  not emit a TAK-network deletion.
 - [ ] **Location diagnostics (compatible Traditional BLE watch):** enable/disable
   diagnostics, disconnect, and deny location permission. Diagnostics stop when
   disabled/disconnected, report unavailable permission/provider state, and do not

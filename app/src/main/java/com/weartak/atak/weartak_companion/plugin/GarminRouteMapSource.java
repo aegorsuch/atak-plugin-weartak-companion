@@ -90,6 +90,17 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
         return result;
     }
 
+    synchronized List<GarminRouteProtocol.Route> snapshotPartial() {
+        if (map == null || map.getRootGroup() == null)
+            throw new IllegalStateException("ATAK map unavailable");
+        List<MapItem> items = new ArrayList<>();
+        for (MapItem item : map.getRootGroup().getItemsRecursive()) {
+            if (item == null || item.getType() == null || !item.getType().startsWith("b-m-r")) continue;
+            items.add(item);
+        }
+        return PhoneRouteCatalog.partialRoutes(items, MapItem::getUID, this::normalize);
+    }
+
     private String[] eventTypes() {
         return observeRefreshEvents
                 ? new String[]{MapEvent.ITEM_ADDED, MapEvent.ITEM_IMPORTED, MapEvent.ITEM_REFRESH,
