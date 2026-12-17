@@ -16,6 +16,24 @@ public class PhoneRouteCatalogTest {
         return GarminRouteProtocol.route("local", uid, "Route " + uid, null, null, points);
     }
 
+    @Test public void restorationBlocksEmptySnapshotsUntilMapIsLoaded() throws Exception {
+        PhoneRouteCatalog catalog = new PhoneRouteCatalog();
+        PhoneRouteCatalog.Peer peer = new PhoneRouteCatalog.Peer();
+        catalog.update(Collections.singletonList(route("saved", 2)));
+        catalog.accepted(peer);
+        assertFalse(catalog.refresh(false, () -> {
+            fail("Must not inspect an incompletely restored map");
+            return Collections.emptyList();
+        }));
+        assertNull(catalog.pending(peer, "session"));
+        assertTrue(catalog.refresh(true, () -> Collections.singletonList(route("saved", 2))));
+        assertNull(catalog.pending(peer, "session", false));
+        JSONObject safe = new JSONObject(catalog.pending(peer, "session", true));
+        assertEquals(PhoneRouteCatalog.PARTIAL_TYPE, safe.getString("msg_type"));
+        assertEquals("saved", safe
+                .getJSONObject("payload").getJSONArray("routes").getJSONObject(0).getString("uid"));
+    }
+
     @Test public void independentPeersRetryLatestAndLateJoin() throws Exception {
         PhoneRouteCatalog catalog = new PhoneRouteCatalog();
         PhoneRouteCatalog.Peer slow = new PhoneRouteCatalog.Peer();
@@ -103,5 +121,62 @@ public class PhoneRouteCatalogTest {
                 + "\"name\":\"Start\",\"type\":\"b-m-p-w\"},{\"lat\":40.01,"
                 + "\"lon\":-88.01,\"name\":\"Finish\"}]}]}}");
         assertTrue(expected.similar(actual));
+    }
+
+    @Test public void partialUpdatesRequireCapabilityAndShareSnapshotSequence() throws Exception {
+        PhoneRouteCatalog catalog = new PhoneRouteCatalog();
+        PhoneRouteCatalog.Peer partial = new PhoneRouteCatalog.Peer();
+        PhoneRouteCatalog.Peer legacy = new PhoneRouteCatalog.Peer();
+        catalog.update(Collections.singletonList(route("old", 2)));
+        catalog.accepted(partial);
+        catalog.accepted(legacy);
+
+        catalog.updatePartial(Collections.singletonList(route("new", 2)));
+        assertNull(catalog.pending(legacy, "legacy", false));
+        JSONObject update = new JSONObject(catalog.pending(partial, "session", true));
+        assertEquals(PhoneRouteCatalog.PARTIAL_TYPE, update.getString("msg_type"));
+        assertEquals(1, update.getJSONObject("payload").getInt("sequence"));
+        assertEquals("new", update.getJSONObject("payload").getJSONArray("routes")
+                .getJSONObject(0).getString("uid"));
+        catalog.accepted(partial);
+
+        catalog.updatePartial(Collections.emptyList());
+        assertNull(catalog.pending(partial, "session", true));
+        catalog.updatePartial(Collections.singletonList(route("new", 2)));
+        assertFalse(catalog.refresh(false, Collections::emptyList));
+        assertNull(catalog.pending(partial, "session", true));
+        catalog.update(Collections.singletonList(route("new", 2)));
+        JSONObject complete = new JSONObject(catalog.pending(partial, "session", true));
+        assertEquals(PhoneRouteCatalog.TYPE, complete.getString("msg_type"));
+        assertEquals(2, complete.getJSONObject("payload").getInt("sequence"));
+        assertEquals(PhoneRouteCatalog.TYPE,
+                new JSONObject(catalog.pending(legacy, "legacy", false)).getString("msg_type"));
+    }
+
+    @Test public void partialCapabilityRequiresExactVersion() throws Exception {
+        assertFalse(PhoneRouteCatalog.supportsPartial(null));
+        assertFalse(PhoneRouteCatalog.supportsPartial(new JSONObject().put("phoneRoutePartialVersion", "1")));
+        assertFalse(PhoneRouteCatalog.supportsPartial(new JSONObject().put("phoneRoutePartialVersion", 2)));
+        assertTrue(PhoneRouteCatalog.supportsPartial(new JSONObject().put("phoneRoutePartialVersion", 1)));
+    }
+
+    @Test public void partialScanSkipsInvalidAndAmbiguousRoutesWithoutMaskingOtherFailures() {
+        java.util.List<GarminRouteProtocol.Route> result = PhoneRouteCatalog.partialRoutes(
+                Arrays.asList("valid", "bad", "duplicate", "duplicate"), key -> key, key -> {
+                    if ("bad".equals(key)) throw new IllegalArgumentException("invalid geometry");
+                    return route(key, 2);
+                });
+        assertEquals(1, result.size());
+        assertEquals(route("valid", 2).key(), result.get(0).key());
+        try {
+            PhoneRouteCatalog.partialRoutes(Collections.singletonList("broken"), key -> key, key -> {
+                throw new IllegalStateException("map failure");
+            });
+            fail("Unexpected failure was hidden");
+        } catch (IllegalStateException expected) {
+            assertEquals("map failure", expected.getMessage());
+        }
+        assertTrue(PhoneRouteCatalog.partialRoutes(Arrays.asList("valid", ""),
+                key -> key, key -> route(key, 2)).isEmpty());
     }
 }

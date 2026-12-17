@@ -5,6 +5,7 @@ import android.os.Looper;
 import android.widget.Toast;
 
 import com.atakmap.android.maps.MapView;
+import com.atakmap.android.statesaver.StateSaverPublisher;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -19,28 +20,32 @@ final class PhoneRouteCatalogRelay {
     private final Map<String, Target> targets = new LinkedHashMap<>();
     private volatile boolean started;
     private boolean refreshQueued;
+    private boolean awaitingRestore;
     private String lastError;
 
     private static final class Target {
         final WearTakBleClient client;
         final long session;
         final String gatewaySession;
+        boolean partialSupported;
         final PhoneRouteCatalog.Peer state = new PhoneRouteCatalog.Peer();
-        Target(WearTakBleClient client, long session, String gatewaySession) {
+        Target(WearTakBleClient client, long session, String gatewaySession, boolean partialSupported) {
             this.client = client;
             this.session = session;
             this.gatewaySession = gatewaySession;
+            this.partialSupported = partialSupported;
         }
     }
 
     private final Runnable pump = new Runnable() {
         @Override public void run() {
             if (!started) return;
+            if (awaitingRestore && StateSaverPublisher.isFinished()) refresh();
             for (Target target : targets.values()) {
                 if (target.session != target.client.getReadySession()
                         || !target.client.gatewayTxIdle()) continue;
                 try {
-                    String json = catalog.pending(target.state, target.gatewaySession);
+                    String json = catalog.pending(target.state, target.gatewaySession, target.partialSupported);
                     if (json != null) {
                         if (target.client.writeJsonLineToWatch(json, target.session))
                             catalog.accepted(target.state);
@@ -76,15 +81,24 @@ final class PhoneRouteCatalogRelay {
         source.unsubscribe();
         targets.clear();
         refreshQueued = false;
+        awaitingRestore = false;
     }
 
-    void ready(String key, WearTakBleClient client, long session, String gatewaySession) {
+    void ready(String key, WearTakBleClient client, long session, String gatewaySession,
+            boolean partialSupported) {
         if (!started || client == null || session < 0 || session != client.getReadySession()) return;
         Target existing = targets.get(key);
         if (existing != null && existing.client == client && existing.session == session
-                && java.util.Objects.equals(existing.gatewaySession, gatewaySession)) return;
-        targets.put(key, new Target(client, session, gatewaySession));
+                && java.util.Objects.equals(existing.gatewaySession, gatewaySession)) {
+            if (existing.partialSupported && !partialSupported)
+                report("Route sync requires an updated watch.");
+            existing.partialSupported = partialSupported;
+            return;
+        }
+        targets.put(key, new Target(client, session, gatewaySession, partialSupported));
         refresh();
+        report(partialSupported ? "Route updates only; removals do not sync."
+                : "Route sync requires an updated watch.");
     }
 
     void disconnected(String key) { targets.remove(key); }
@@ -101,8 +115,17 @@ final class PhoneRouteCatalogRelay {
     private void refresh() {
         if (!started) return;
         try {
-            catalog.update(source.snapshotStrict());
+            awaitingRestore = !catalog.refresh(StateSaverPublisher.isFinished(), source::snapshotStrict);
             lastError = null;
+        } catch (IllegalArgumentException e) {
+            try {
+                catalog.updatePartial(source.snapshotPartial());
+                awaitingRestore = false;
+                report("Route catalog incomplete; compatible watches update valid routes only.");
+            } catch (org.json.JSONException | RuntimeException partialError) {
+                catalog.invalidate();
+                report("Route catalog not sent: " + partialError.getMessage());
+            }
         } catch (org.json.JSONException | RuntimeException e) {
             catalog.invalidate();
             report("Route catalog not sent: " + e.getMessage());

@@ -40,6 +40,7 @@ final class PhoneMarkerMapRelay {
     private final MapEventDispatcher.MapEventDispatchListener eventListener = this::onEvent;
     private MapEventDispatcher dispatcher;
     private MapView mapView;
+    private boolean dedicatedRedX;
 
     PhoneMarkerMapRelay(PhoneMarkerRelay policy, WearTakBleClient client, ReceivedCotTiming sourceTiming,
                         Consumer<GatewayCot.Deletion> networkDeletion) {
@@ -72,7 +73,12 @@ final class PhoneMarkerMapRelay {
         for (Marker marker : markers.keySet().toArray(new Marker[0])) detach(marker);
         dispatcher = null;
         mapView = null;
+        dedicatedRedX = false;
         policy.clear();
+    }
+
+    synchronized void setDedicatedRedX(boolean enabled) {
+        dedicatedRedX = enabled;
     }
 
     private synchronized void onEvent(MapEvent event) {
@@ -253,6 +259,7 @@ final class PhoneMarkerMapRelay {
     private synchronized void send(Marker marker, long expectedSession) {
         if (dispatcher == null || !markers.containsKey(marker) || marker.getGroup() == null) return;
         markers.put(marker, null);
+        if (dedicatedRedX && PhoneRedXMap.isRedX(marker)) return;
         try {
             policy.forward(snapshot(marker), expectedSession, client.getReadySession(),
                     System.currentTimeMillis(), (json, session) -> {
