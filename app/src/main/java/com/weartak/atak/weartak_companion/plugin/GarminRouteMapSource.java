@@ -1,5 +1,8 @@
 package com.weartak.atak.weartak_companion.plugin;
 
+import android.os.Handler;
+import android.os.Looper;
+
 import com.atakmap.android.importexport.CotEventFactory;
 import com.atakmap.android.maps.MapEvent;
 import com.atakmap.android.maps.MapEventDispatcher;
@@ -33,11 +36,20 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
     private Runnable refreshed;
     private boolean observeRefreshEvents;
     private final GarminRouteSourceCache<MapItem> sourceCache = new GarminRouteSourceCache<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final RouteCallbackDispatcher<MapItem> callbacks = new RouteCallbackDispatcher<>(
+            runnable -> {
+                if (!main.post(runnable)) throw new IllegalStateException("Main looper unavailable");
+            },
+            (item, removed) -> {
+                if (removed) unobserveIfObserved(item);
+                else observe(item);
+            }, this::refresh);
     private final MapEventDispatcher.MapEventDispatchListener events = this::onEvent;
-    private final MapItem.OnMetadataChangedListener metadata = (item, key) -> refresh();
-    private final MapItem.OnTypeChangedListener type = item -> refresh();
-    private final PointMapItem.OnPointChangedListener point = item -> refresh();
-    private final Shape.OnPointsChangedListener shapePoints = item -> refresh();
+    private final MapItem.OnMetadataChangedListener metadata = (item, key) -> callbacks.requestRefresh();
+    private final MapItem.OnTypeChangedListener type = item -> callbacks.requestRefresh();
+    private final PointMapItem.OnPointChangedListener point = item -> callbacks.requestRefresh();
+    private final Shape.OnPointsChangedListener shapePoints = item -> callbacks.requestRefresh();
 
     GarminRouteMapSource(MapView map) { this.map = map; }
 
@@ -50,6 +62,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
         this.changed = changed;
         this.removed = removed;
         this.rejected = rejected;
+        callbacks.start();
         MapEventDispatcher dispatcher = map.getMapEventDispatcher();
         for (String event : eventTypes())
             dispatcher.addMapEventListenerToBase(event, events);
@@ -59,6 +72,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
 
     @Override public synchronized void unsubscribe() {
         if (changed == null) return;
+        callbacks.stop();
         MapEventDispatcher dispatcher = map.getMapEventDispatcher();
         for (String event : eventTypes())
             dispatcher.removeMapEventListenerFromBase(event, events);
@@ -110,9 +124,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
 
     private void onEvent(MapEvent event) {
         if (event == null || event.getItem() == null) return;
-        if (MapEvent.ITEM_REMOVED.equals(event.getType())) unobserveIfObserved(event.getItem());
-        else observe(event.getItem());
-        refresh();
+        callbacks.onEvent(event.getItem(), MapEvent.ITEM_REMOVED.equals(event.getType()));
     }
 
     private synchronized void observe(MapItem item) {
