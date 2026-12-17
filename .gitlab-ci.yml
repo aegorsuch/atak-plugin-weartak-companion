@@ -61,6 +61,7 @@ field_report_regressions:
         "$main/RouteNavigationControl.java" "$main/RouteNavigationCot.java" \
         "$main/RouteNavigationTransport.java" "$main/GarminRouteNavigationTransport.java" \
         "$main/GarminRouteProtocol.java" "$main/GarminRouteForwarder.java" "$main/PhoneRouteCatalog.java" \
+        "$main/RouteCallbackDispatcher.java" "$tests/RouteCallbackDispatcherTest.java" \
         "$main/SourceCotTiming.java" \
         "$main/GarminEntityAdapter.java" "$main/GarminEntityForwarder.java" \
         "$main/ConnectionModeController.java" \
@@ -110,6 +111,7 @@ field_report_regressions:
         com.weartak.atak.weartak_companion.plugin.GarminRouteNavigationTransportTest \
         com.weartak.atak.weartak_companion.plugin.GarminRouteProtocolTest \
         com.weartak.atak.weartak_companion.plugin.GarminRouteForwarderTest \
+        com.weartak.atak.weartak_companion.plugin.RouteCallbackDispatcherTest \
         com.weartak.atak.weartak_companion.plugin.PhoneUserLifetimeWarningsTest \
         com.weartak.atak.weartak_companion.plugin.SourceCotTimingTest \
         com.weartak.atak.weartak_companion.plugin.GarminEntityAdapterTest \
