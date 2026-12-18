@@ -36,7 +36,8 @@ final class GatewayPolicy {
     static String hello(String session) throws JSONException {
         return new JSONObject().put("msg_type", "gateway_hello").put("version", 1)
                 .put("session", session).put("gatewayBloodhoundVersion", 1)
-                .put("phoneRedXVersion", 1).toString();
+                .put("phoneRedXVersion", 1).put("phoneRoutePartialVersion", 1)
+                .put("phoneRouteDeleteVersion", 1).toString();
     }
 
     static boolean allowedOutput(String json) {
@@ -50,7 +51,14 @@ final class GatewayPolicy {
                 return env.optInt("version") == 1 && (env.length() == 3
                         || (env.length() == 4 && env.optInt("gatewayBloodhoundVersion") == 1)
                         || (env.length() == 5 && env.optInt("gatewayBloodhoundVersion") == 1
-                            && env.optInt("phoneRedXVersion") == 1));
+                            && env.optInt("phoneRedXVersion") == 1)
+                        || (env.length() == 6 && env.optInt("gatewayBloodhoundVersion") == 1
+                            && env.optInt("phoneRedXVersion") == 1
+                            && env.optInt("phoneRoutePartialVersion") == 1)
+                        || (env.length() == 7 && env.optInt("gatewayBloodhoundVersion") == 1
+                            && env.optInt("phoneRedXVersion") == 1
+                            && env.optInt("phoneRoutePartialVersion") == 1
+                            && PhoneRouteCatalog.supportsDeletion(env)));
             }
             if ("gateway_bloodhound_state".equals(type)) {
                 return env.length() == 4 && env.optInt("version") == 1
@@ -65,7 +73,7 @@ final class GatewayPolicy {
                                 "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
                         && json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 4096;
             }
-            if (PhoneRouteCatalog.TYPE.equals(type)) {
+            if (PhoneRouteCatalog.TYPE.equals(type) || PhoneRouteCatalog.PARTIAL_TYPE.equals(type)) {
                 JSONObject payload = env.optJSONObject("payload");
                 return env.length() == 3 && payload != null && payload.length() == 3
                         && payload.optInt("routeVersion") == 1
@@ -74,6 +82,20 @@ final class GatewayPolicy {
                         && payload.optJSONArray("routes").length() <= GarminRouteProtocol.MAX_ROUTES
                         && json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
                         <= PhoneRouteCatalog.MAX_BYTES;
+            }
+            if (PhoneRouteCatalog.DELETE_TYPE.equals(type)) {
+                JSONObject payload = env.optJSONObject("payload");
+                return env.length() == 3 && payload != null && payload.length() == 5
+                        && payload.opt("routeVersion") instanceof Integer
+                        && payload.optInt("routeVersion") == 1
+                        && (payload.opt("sequence") instanceof Integer
+                            || payload.opt("sequence") instanceof Long)
+                        && payload.optLong("sequence", -1) >= 0
+                        && routeIdentity(payload.opt("serverId"), GarminRouteProtocol.MAX_SERVER_ID_BYTES)
+                        && routeIdentity(payload.opt("uid"), GarminRouteProtocol.MAX_UID_BYTES)
+                        && payload.opt("revision") instanceof String
+                        && payload.getString("revision").matches("[0-9a-f]{64}")
+                        && json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 4096;
             }
             if (PhoneRedX.TYPE.equals(type)) {
                 JSONObject payload = env.optJSONObject("payload");
@@ -99,5 +121,13 @@ final class GatewayPolicy {
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    private static boolean routeIdentity(Object value, int maxBytes) {
+        if (!(value instanceof String)) return false;
+        String text = (String) value;
+        return !text.trim().isEmpty()
+                && text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= maxBytes
+                && !text.chars().anyMatch(Character::isISOControl);
     }
 }

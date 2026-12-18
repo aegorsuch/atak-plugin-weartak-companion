@@ -104,12 +104,22 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   ATAK route; verify ordered vertices and watch refresh. Route-vertex tracking
   stays local to the watch; it does not start native ATAK Bloodhound.
 - [ ] **Wear OS phone routes:** with compatible single-bond and Gateway watches,
-  verify existing routes appear on connection; create, rename, edit, and remove
+  verify existing routes appear on connection; create, rename, and edit
   routes and check names and vertex order. Connect multiple Gateway watches,
   add a late joiner, and reconnect one while another receives edits. Invalid or
-  oversized catalogs must report an error and retain the prior watch catalog.
-  Standalone watch routes and TAK-network routes must not be deleted by mirror
-  replacement. Check older watches remain unaffected.
+  oversized catalogs must report an error and retain omitted watch routes.
+  With partial-route support negotiated, verify valid routes update despite an
+  invalid route; without it, verify no partial catalog reaches the watch and
+  the update-required warning appears. With `phoneRouteDeleteVersion:1` negotiated,
+  delete an ATAK route, including the last route, and verify only its unchanged,
+  revision-matched phone mirror from this connection disappears. Retry a failed
+  write; reconnect another watch; delete/recreate the same UID before delivery.
+  Omitted, invalid, offline-deleted, watch-local, locally edited, and TAK-network
+  routes must remain untouched. Watch-side removal stays local; it does not
+  delete the ATAK/server route. Restart ATAK with saved routes and verify watches
+  receive neither destructive catalogs nor deletions during restoration.
+  Watches supporting partial routes but not deletion retain upserts and show
+  the deletion-update warning.
 - [ ] **Multiwatch Gateway (compatible Wear OS builds):** connect multiple
   watches, relay supported traffic, disconnect/reconnect one, and switch purpose.
   Gateway stays in BLE mode, does not provision settings, and leaves each watch's
@@ -143,6 +153,13 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   can be authorized. Repeat with an unsupported event type: report rejection but
   preserve connection. On an isolated test network, confirm a manual alert
   cancellation with physiology device identity relays without disconnecting.
+- [ ] **Phone point deletion reconciliation (when supported):** in Traditional
+  and Gateway modes, delete a previously shared point while one watch is offline;
+  reconnect and restart devices and confirm each watch removes only its confirmed,
+  unchanged copy. Repeat with a watch-origin shared point, a reused UID, a
+  watch-side edit, and an incomplete or interrupted synchronization. Unrelated,
+  newer, private, and unconfirmed points must remain; local reconciliation must
+  not emit a TAK-network deletion.
 - [ ] **Location diagnostics (compatible Traditional BLE watch):** enable/disable
   diagnostics, disconnect, and deny location permission. Diagnostics stop when
   disabled/disconnected, report unavailable permission/provider state, and do not

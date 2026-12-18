@@ -55,11 +55,13 @@ field_report_regressions:
         "$main/GatewayFanout.java" "$tests/GatewayFanoutTest.java" \
         "$main/GatewayNegotiation.java" "$tests/GatewayNegotiationTest.java" \
         "$main/GatewayPolicy.java" "$tests/GatewayPolicyTest.java" \
+        "$main/PhoneRedX.java" "$tests/PhoneRedXTest.java" \
         "$main/GatewayBloodhound.java" "$tests/GatewayBloodhoundTest.java" \
         "$main/PhoneRouteNavigationRelay.java" \
         "$main/RouteNavigationControl.java" "$main/RouteNavigationCot.java" \
         "$main/RouteNavigationTransport.java" "$main/GarminRouteNavigationTransport.java" \
         "$main/GarminRouteProtocol.java" "$main/GarminRouteForwarder.java" "$main/PhoneRouteCatalog.java" \
+        "$main/RouteCallbackDispatcher.java" "$tests/RouteCallbackDispatcherTest.java" \
         "$main/SourceCotTiming.java" \
         "$main/GarminEntityAdapter.java" "$main/GarminEntityForwarder.java" \
         "$main/ConnectionModeController.java" \
@@ -102,12 +104,14 @@ field_report_regressions:
         com.weartak.atak.weartak_companion.plugin.GatewayBloodhoundTest \
         com.weartak.atak.weartak_companion.plugin.PhoneRouteCatalogTest \
         com.weartak.atak.weartak_companion.plugin.GatewayPolicyTest \
+        com.weartak.atak.weartak_companion.plugin.PhoneRedXTest \
         com.weartak.atak.weartak_companion.plugin.PhoneRouteNavigationRelayTest \
         com.weartak.atak.weartak_companion.plugin.RouteNavigationControlTest \
         com.weartak.atak.weartak_companion.plugin.RouteNavigationCotTest \
         com.weartak.atak.weartak_companion.plugin.GarminRouteNavigationTransportTest \
         com.weartak.atak.weartak_companion.plugin.GarminRouteProtocolTest \
         com.weartak.atak.weartak_companion.plugin.GarminRouteForwarderTest \
+        com.weartak.atak.weartak_companion.plugin.RouteCallbackDispatcherTest \
         com.weartak.atak.weartak_companion.plugin.PhoneUserLifetimeWarningsTest \
         com.weartak.atak.weartak_companion.plugin.SourceCotTimingTest \
         com.weartak.atak.weartak_companion.plugin.GarminEntityAdapterTest \

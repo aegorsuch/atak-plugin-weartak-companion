@@ -1,5 +1,8 @@
 package com.weartak.atak.weartak_companion.plugin;
 
+import android.os.Handler;
+import android.os.Looper;
+
 import com.atakmap.android.importexport.CotEventFactory;
 import com.atakmap.android.maps.MapEvent;
 import com.atakmap.android.maps.MapEventDispatcher;
@@ -31,18 +34,39 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
     private Consumer<String> removed;
     private Consumer<String> rejected;
     private Runnable refreshed;
+    private Consumer<String> routeRemoved;
     private boolean observeRefreshEvents;
     private final GarminRouteSourceCache<MapItem> sourceCache = new GarminRouteSourceCache<>();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final RouteCallbackDispatcher<MapItem> callbacks = new RouteCallbackDispatcher<>(
+            runnable -> {
+                if (!main.post(runnable)) throw new IllegalStateException("Main looper unavailable");
+            },
+            (item, removed) -> {
+                if (removed) {
+                    unobserveIfObserved(item);
+                    if (routeRemoved != null && item.getType() != null
+                            && item.getType().startsWith("b-m-r"))
+                        routeRemoved.accept(item.getUID());
+                } else observe(item);
+            }, this::refresh);
     private final MapEventDispatcher.MapEventDispatchListener events = this::onEvent;
-    private final MapItem.OnMetadataChangedListener metadata = (item, key) -> refresh();
-    private final MapItem.OnTypeChangedListener type = item -> refresh();
-    private final PointMapItem.OnPointChangedListener point = item -> refresh();
-    private final Shape.OnPointsChangedListener shapePoints = item -> refresh();
+    private final MapItem.OnMetadataChangedListener metadata = (item, key) -> callbacks.requestRefresh();
+    private final MapItem.OnTypeChangedListener type = item -> callbacks.requestRefresh();
+    private final PointMapItem.OnPointChangedListener point = item -> callbacks.requestRefresh();
+    private final Shape.OnPointsChangedListener shapePoints = item -> callbacks.requestRefresh();
 
     GarminRouteMapSource(MapView map) { this.map = map; }
 
     void setRefreshed(Runnable refreshed) { this.refreshed = refreshed; }
+    void setRouteRemoved(Consumer<String> routeRemoved) { this.routeRemoved = routeRemoved; }
     void setObserveRefreshEvents(boolean enabled) { observeRefreshEvents = enabled; }
+
+    boolean containsUid(String uid) {
+        if (map == null || map.getRootGroup() == null)
+            throw new IllegalStateException("ATAK map unavailable");
+        return map.getRootGroup().deepFindUID(uid) != null;
+    }
 
     @Override public synchronized void subscribe(Consumer<GarminRouteProtocol.Route> changed,
             Consumer<String> removed, Consumer<String> rejected) {
@@ -50,6 +74,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
         this.changed = changed;
         this.removed = removed;
         this.rejected = rejected;
+        callbacks.start();
         MapEventDispatcher dispatcher = map.getMapEventDispatcher();
         for (String event : eventTypes())
             dispatcher.addMapEventListenerToBase(event, events);
@@ -59,6 +84,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
 
     @Override public synchronized void unsubscribe() {
         if (changed == null) return;
+        callbacks.stop();
         MapEventDispatcher dispatcher = map.getMapEventDispatcher();
         for (String event : eventTypes())
             dispatcher.removeMapEventListenerFromBase(event, events);
@@ -90,6 +116,17 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
         return result;
     }
 
+    synchronized List<GarminRouteProtocol.Route> snapshotPartial() {
+        if (map == null || map.getRootGroup() == null)
+            throw new IllegalStateException("ATAK map unavailable");
+        List<MapItem> items = new ArrayList<>();
+        for (MapItem item : map.getRootGroup().getItemsRecursive()) {
+            if (item == null || item.getType() == null || !item.getType().startsWith("b-m-r")) continue;
+            items.add(item);
+        }
+        return PhoneRouteCatalog.partialRoutes(items, MapItem::getUID, this::normalize);
+    }
+
     private String[] eventTypes() {
         return observeRefreshEvents
                 ? new String[]{MapEvent.ITEM_ADDED, MapEvent.ITEM_IMPORTED, MapEvent.ITEM_REFRESH,
@@ -99,9 +136,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
 
     private void onEvent(MapEvent event) {
         if (event == null || event.getItem() == null) return;
-        if (MapEvent.ITEM_REMOVED.equals(event.getType())) unobserveIfObserved(event.getItem());
-        else observe(event.getItem());
-        refresh();
+        callbacks.onEvent(event.getItem(), MapEvent.ITEM_REMOVED.equals(event.getType()));
     }
 
     private synchronized void observe(MapItem item) {

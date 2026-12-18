@@ -413,7 +413,8 @@ final class MultiwatchGateway {
                             if (phoneRoutes != null) {
                                 if (env.optInt("phoneRouteVersion", 0) == 1)
                                     phoneRoutes.ready(peer.device.address, client, receiveSession,
-                                            peer.protocolSession);
+                                            peer.protocolSession, PhoneRouteCatalog.supportsPartial(env),
+                                            PhoneRouteCatalog.supportsDeletion(env));
                                 else phoneRoutes.disconnected(peer.device.address);
                             }
                             peer.status = "CONNECTED";
