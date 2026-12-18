@@ -10,7 +10,7 @@ import com.atakmap.android.statesaver.StateSaverPublisher;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Publishes independently paced, session-bound full catalogs to compatible watches. */
+/** Publishes session-bound route upserts and explicit revision-scoped removals. */
 final class PhoneRouteCatalogRelay {
     private static final String TAG = "WTK/PhoneRoutes";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -28,12 +28,15 @@ final class PhoneRouteCatalogRelay {
         final long session;
         final String gatewaySession;
         boolean partialSupported;
+        boolean deletionSupported;
         final PhoneRouteCatalog.Peer state = new PhoneRouteCatalog.Peer();
-        Target(WearTakBleClient client, long session, String gatewaySession, boolean partialSupported) {
+        Target(WearTakBleClient client, long session, String gatewaySession, boolean partialSupported,
+                boolean deletionSupported) {
             this.client = client;
             this.session = session;
             this.gatewaySession = gatewaySession;
             this.partialSupported = partialSupported;
+            this.deletionSupported = deletionSupported;
         }
     }
 
@@ -43,16 +46,18 @@ final class PhoneRouteCatalogRelay {
             if (awaitingRestore && StateSaverPublisher.isFinished()) refresh();
             for (Target target : targets.values()) {
                 if (target.session != target.client.getReadySession()
-                        || !target.client.gatewayTxIdle()) continue;
+                        || !target.client.gatewayTxIdle() || !StateSaverPublisher.isFinished()) continue;
                 try {
-                    String json = catalog.pending(target.state, target.gatewaySession, target.partialSupported);
+                    catalog.discardReappearedRemovals(target.state, source::containsUid);
+                    String json = catalog.pending(target.state, target.gatewaySession,
+                            target.partialSupported, target.deletionSupported);
                     if (json != null) {
                         if (target.client.writeJsonLineToWatch(json, target.session))
                             catalog.accepted(target.state);
                         else
                             report("Route output blocked; retrying.");
                     }
-                } catch (org.json.JSONException | IllegalArgumentException e) {
+                } catch (org.json.JSONException | IllegalArgumentException | IllegalStateException e) {
                     report("Route catalog not sent: " + e.getMessage());
                 }
             }
@@ -64,6 +69,12 @@ final class PhoneRouteCatalogRelay {
         this.map = map;
         source = new GarminRouteMapSource(map);
         source.setObserveRefreshEvents(true);
+        source.setRouteRemoved(uid -> {
+            if (!started || !StateSaverPublisher.isFinished()) return;
+            for (Target target : targets.values()) {
+                if (target.deletionSupported) catalog.removed(target.state, uid);
+            }
+        });
     }
 
     void start() {
@@ -85,20 +96,28 @@ final class PhoneRouteCatalogRelay {
     }
 
     void ready(String key, WearTakBleClient client, long session, String gatewaySession,
-            boolean partialSupported) {
+            boolean partialSupported, boolean deletionSupported) {
         if (!started || client == null || session < 0 || session != client.getReadySession()) return;
         Target existing = targets.get(key);
         if (existing != null && existing.client == client && existing.session == session
                 && java.util.Objects.equals(existing.gatewaySession, gatewaySession)) {
-            if (existing.partialSupported && !partialSupported)
-                report("Route sync requires an updated watch.");
+            if (existing.partialSupported != partialSupported
+                    || existing.deletionSupported != deletionSupported) {
+                catalog.reset(existing.state);
+                reportSupport(partialSupported, deletionSupported);
+            }
             existing.partialSupported = partialSupported;
+            existing.deletionSupported = deletionSupported;
             return;
         }
-        targets.put(key, new Target(client, session, gatewaySession, partialSupported));
+        targets.put(key, new Target(client, session, gatewaySession, partialSupported, deletionSupported));
         refresh();
-        report(partialSupported ? "Route updates only; removals do not sync."
-                : "Route sync requires an updated watch.");
+        reportSupport(partialSupported, deletionSupported);
+    }
+
+    private void reportSupport(boolean partialSupported, boolean deletionSupported) {
+        if (!partialSupported) report("Route sync requires an updated watch.");
+        else if (!deletionSupported) report("Route updates only; update watch to sync deletions.");
     }
 
     void disconnected(String key) { targets.remove(key); }

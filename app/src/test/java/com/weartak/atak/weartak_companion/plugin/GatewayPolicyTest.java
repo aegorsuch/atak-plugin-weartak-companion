@@ -107,4 +107,33 @@ public class GatewayPolicyTest {
         assertFalse(GatewayPolicy.allowedOutput(
                 "{\"msg_type\":\"request_watch_info\",\"phoneManagedSettings\":false}"));
     }
+
+    @Test public void routeDeleteOutputRequiresExactBoundedRevisionScopedEnvelope() throws Exception {
+        org.json.JSONObject hello = new org.json.JSONObject(GatewayPolicy.hello("session"));
+        assertEquals(1, hello.getInt("phoneRouteDeleteVersion"));
+        assertFalse(GatewayPolicy.allowedOutput(hello.put("phoneRouteDeleteVersion", "1").toString()));
+        org.json.JSONObject payload = new org.json.JSONObject().put("routeVersion", 1)
+                .put("sequence", 0).put("serverId", "local").put("uid", "route")
+                .put("revision", String.join("", java.util.Collections.nCopies(64, "a")));
+        org.json.JSONObject valid = new org.json.JSONObject().put("msg_type", "phone_route_delete")
+                .put("session", "session").put("payload", payload);
+        assertTrue(GatewayPolicy.allowedOutput(valid.toString()));
+        Object[][] invalid = {
+                {"routeVersion", "1"}, {"routeVersion", 2}, {"sequence", "0"},
+                {"sequence", -1}, {"sequence", 0.5}, {"serverId", ""},
+                {"serverId", "bad\u0000source"}, {"uid", 1}, {"uid", "bad\nuid"},
+                {"uid", String.join("", java.util.Collections.nCopies(129, "x"))},
+                {"revision", String.join("", java.util.Collections.nCopies(64, "A"))},
+                {"revision", "short"}, {"settings", true}
+        };
+        for (Object[] field : invalid) {
+            org.json.JSONObject malformed = new org.json.JSONObject(valid.toString());
+            malformed.getJSONObject("payload").put((String) field[0], field[1]);
+            assertFalse(field[0] + "=" + field[1], GatewayPolicy.allowedOutput(malformed.toString()));
+        }
+        assertFalse(GatewayPolicy.allowedOutput(new org.json.JSONObject(valid.toString())
+                .put("settings", true).toString()));
+        assertFalse(GatewayPolicy.allowedOutput(new org.json.JSONObject(valid.toString())
+                .put("session", "").toString()));
+    }
 }

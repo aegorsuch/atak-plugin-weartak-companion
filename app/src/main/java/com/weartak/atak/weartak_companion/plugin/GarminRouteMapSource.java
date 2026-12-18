@@ -34,6 +34,7 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
     private Consumer<String> removed;
     private Consumer<String> rejected;
     private Runnable refreshed;
+    private Consumer<String> routeRemoved;
     private boolean observeRefreshEvents;
     private final GarminRouteSourceCache<MapItem> sourceCache = new GarminRouteSourceCache<>();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -42,8 +43,12 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
                 if (!main.post(runnable)) throw new IllegalStateException("Main looper unavailable");
             },
             (item, removed) -> {
-                if (removed) unobserveIfObserved(item);
-                else observe(item);
+                if (removed) {
+                    unobserveIfObserved(item);
+                    if (routeRemoved != null && item.getType() != null
+                            && item.getType().startsWith("b-m-r"))
+                        routeRemoved.accept(item.getUID());
+                } else observe(item);
             }, this::refresh);
     private final MapEventDispatcher.MapEventDispatchListener events = this::onEvent;
     private final MapItem.OnMetadataChangedListener metadata = (item, key) -> callbacks.requestRefresh();
@@ -54,7 +59,14 @@ final class GarminRouteMapSource implements GarminRouteForwarder.Source {
     GarminRouteMapSource(MapView map) { this.map = map; }
 
     void setRefreshed(Runnable refreshed) { this.refreshed = refreshed; }
+    void setRouteRemoved(Consumer<String> routeRemoved) { this.routeRemoved = routeRemoved; }
     void setObserveRefreshEvents(boolean enabled) { observeRefreshEvents = enabled; }
+
+    boolean containsUid(String uid) {
+        if (map == null || map.getRootGroup() == null)
+            throw new IllegalStateException("ATAK map unavailable");
+        return map.getRootGroup().deepFindUID(uid) != null;
+    }
 
     @Override public synchronized void subscribe(Consumer<GarminRouteProtocol.Route> changed,
             Consumer<String> removed, Consumer<String> rejected) {

@@ -110,11 +110,16 @@ features, leave it unchecked and record **N/A** with the reason in the results.
   oversized catalogs must report an error and retain omitted watch routes.
   With partial-route support negotiated, verify valid routes update despite an
   invalid route; without it, verify no partial catalog reaches the watch and
-  the update-required warning appears. Until restoration completeness is
-  verifiable, phone route removals are not synchronized to watches.
-  Standalone watch routes and TAK-network routes must not be deleted by mirror
-  replacement. Restart ATAK with saved routes and verify watches do not receive
-  an incomplete catalog while routes restore. Check older watches remain unaffected.
+  the update-required warning appears. With `phoneRouteDeleteVersion:1` negotiated,
+  delete an ATAK route, including the last route, and verify only its unchanged,
+  revision-matched phone mirror from this connection disappears. Retry a failed
+  write; reconnect another watch; delete/recreate the same UID before delivery.
+  Omitted, invalid, offline-deleted, watch-local, locally edited, and TAK-network
+  routes must remain untouched. Watch-side removal stays local; it does not
+  delete the ATAK/server route. Restart ATAK with saved routes and verify watches
+  receive neither destructive catalogs nor deletions during restoration.
+  Watches supporting partial routes but not deletion retain upserts and show
+  the deletion-update warning.
 - [ ] **Multiwatch Gateway (compatible Wear OS builds):** connect multiple
   watches, relay supported traffic, disconnect/reconnect one, and switch purpose.
   Gateway stays in BLE mode, does not provision settings, and leaves each watch's

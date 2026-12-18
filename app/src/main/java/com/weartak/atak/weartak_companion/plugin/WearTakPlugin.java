@@ -878,7 +878,8 @@ public class WearTakPlugin implements IPlugin, IToolbarItem {
                                         && routeCapabilities.optInt("phoneRouteVersion", 0) == 1
                                         && routeSession.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
                                     phoneRoutes.ready("single", incomingOwner, incomingSession, routeSession,
-                                            PhoneRouteCatalog.supportsPartial(routeCapabilities));
+                                            PhoneRouteCatalog.supportsPartial(routeCapabilities),
+                                            PhoneRouteCatalog.supportsDeletion(routeCapabilities));
                                 else phoneRoutes.disconnected("single");
                             }
                             boolean previouslySupported = watchDittoPdlSupported;
